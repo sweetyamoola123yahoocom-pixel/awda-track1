@@ -297,7 +297,10 @@ function openPack(spot, pieces, wasRed) {
       const missingHere = missing.filter(x => x.hab === spot.hab);
       const p = missingHere.length ? missingHere : missing;
       a = p.length ? pickWeighted(p, { common:1, rare:1, epic:1, legendary:1 }) : pickWeighted(pool, weights);
-    } else a = pickWeighted(pool, weights);
+    } else {
+      const fresh = pool.filter(x => !list.some(c => c.a.id === x.id));
+      a = pickWeighted(fresh.length ? fresh : pool, weights);
+    }
     const isNew = !state.owned[a.id];
     state.owned[a.id] = (state.owned[a.id] || 0) + 1;
     list.push({ a, isNew });
