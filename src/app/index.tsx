@@ -1,5 +1,5 @@
-import { Home } from '@/screens/home';
+import { MapScreen } from '@/screens/map';
 
 export default function HomeRoute() {
-  return <Home />;
+  return <MapScreen />;
 }
