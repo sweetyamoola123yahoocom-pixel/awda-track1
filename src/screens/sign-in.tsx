@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  I18nManager,
   KeyboardAvoidingView,
   Pressable,
   ScrollView,
@@ -184,7 +185,11 @@ export function SignIn() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   scroll: { flexGrow: 1 },
-  langCorner: { position: 'absolute', right: space.lg },
+  // On phones set to a right-to-left language, React Native swaps left/right; undo it to stay top-right.
+  langCorner: {
+    position: 'absolute',
+    ...(I18nManager.isRTL && I18nManager.doLeftAndRightSwapInRTL ? { left: space.lg } : { right: space.lg }),
+  },
   titleBlock: { position: 'absolute', left: space.xl, right: space.xl, bottom: 64, gap: 2 },
   titleShadow: {
     textShadowColor: 'rgba(9,59,63,0.55)',
