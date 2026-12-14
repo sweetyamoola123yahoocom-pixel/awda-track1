@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import * as Location from 'expo-location';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
 import MapView, { PROVIDER_DEFAULT } from 'react-native-maps';
@@ -93,6 +93,19 @@ export function MapScreen() {
     const last = lastFetchAt.current;
     if (!last || distanceMeters(last, me) > REFETCH_AFTER_M) fetchSpots(me);
   }, [me, fetchSpots]);
+
+  // Coming back from a cleanup: refresh, so cleaned spots disappear and new ones appear.
+  const meRef = useRef(me);
+  useEffect(() => {
+    meRef.current = me;
+  }, [me]);
+  const focusCount = useRef(0);
+  useFocusEffect(
+    useCallback(() => {
+      focusCount.current += 1;
+      if (focusCount.current > 1 && meRef.current) fetchSpots(meRef.current);
+    }, [fetchSpots]),
+  );
 
   const active = useMemo(() => spots.filter((s) => s.status === 'active'), [spots]);
   const nearby = useMemo(() => active.filter((s) => !s.is_bonus), [active]);
@@ -281,7 +294,11 @@ export function MapScreen() {
           distance={distanceTo(selected)}
           testMode={testMode}
           onClose={() => setSelectedId(null)}
-          onClean={() => comingSoon(t('cleanThisSpot'))}
+          onClean={() => {
+            const id = selected.id;
+            setSelectedId(null);
+            router.push({ pathname: '/clean/[spotId]', params: { spotId: id } });
+          }}
         />
       )}
     </Screen>

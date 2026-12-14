@@ -8,7 +8,7 @@ import { colors } from '@/theme';
  * Every screen sits in this. It sets the layout direction (right-to-left for Arabic),
  * which Expo Go can't do for the whole app at runtime.
  */
-export function Screen({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+export function Screen({ children, style }: { children?: ReactNode; style?: StyleProp<ViewStyle> }) {
   const { isRTL } = useI18n();
   return <View style={[styles.root, { direction: isRTL ? 'rtl' : 'ltr' }, style]}>{children}</View>;
 }

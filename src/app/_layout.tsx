@@ -59,6 +59,7 @@ function RootNavigator() {
       <Stack.Protected guard={!!session}>
         <Stack.Screen name="index" />
         <Stack.Screen name="settings" />
+        <Stack.Screen name="clean/[spotId]" options={{ animation: 'slide_from_bottom', gestureEnabled: false }} />
       </Stack.Protected>
       <Stack.Protected guard={!session}>
         <Stack.Screen name="sign-in" options={{ animation: 'fade' }} />
