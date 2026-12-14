@@ -282,7 +282,7 @@ export function MapScreen() {
       {/* Bottom bar with the always-available Clean here button */}
       {!selection && (
         <View style={[styles.bar, { paddingBottom: insets.bottom + space.sm }]}>
-          <BarButton label={t('collection')} onPress={() => comingSoon(t('collection'))}>
+          <BarButton label={t('collection')} onPress={() => router.push('/collection')}>
             <PawIcon color={colors.teal} />
           </BarButton>
           <Pressable

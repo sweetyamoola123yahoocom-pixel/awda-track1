@@ -3,15 +3,15 @@ import { Image } from 'expo-image';
 import * as Location from 'expo-location';
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
-import { Alert, Linking, StyleSheet, View } from 'react-native';
+import { Linking, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AnimalReveal } from '@/components/animal-reveal';
 import { AppText } from '@/components/app-text';
 import { GameButton } from '@/components/game-button';
 import { Screen } from '@/components/screen';
 import { useI18n } from '@/i18n';
 import type { StringKey } from '@/i18n/strings';
-import { animalById } from '@/lib/animals';
 import { uploadPhoto, verifyCleanup, type CleanupResult } from '@/lib/cleanup';
 import { getTestMode } from '@/lib/settings';
 import { colors, radius, space } from '@/theme';
@@ -27,10 +27,11 @@ type Phase =
   | { k: 'after' }
   | { k: 'checking' }
   | { k: 'result'; result: Exclude<CleanupResult, { status: 'error' }> }
+  | { k: 'reveal'; result: Extract<CleanupResult, { status: 'passed' }> }
   | { k: 'error'; message: StringKey; retryVerify: boolean };
 
 export function CleanFlow({ zoneId }: { zoneId: string | null }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const insets = useSafeAreaInsets();
   const [permission, requestPermission] = useCameraPermissions();
   const [phase, setPhase] = useState<Phase>({ k: 'before' });
@@ -176,13 +177,21 @@ export function CleanFlow({ zoneId }: { zoneId: string | null }) {
           onRetry={restart}
           onDone={leave}
           onPrimary={() => {
-            // Step 5 replaces this with the animated reveal screen.
-            if (phase.result.status !== 'passed') return;
-            const a = animalById(phase.result.animal.species);
-            Alert.alert(lang === 'ar' ? (a?.name_ar ?? '') : (a?.name_en ?? ''), phase.result.animal.rarity, [
-              { text: t('backToMap'), onPress: leave },
-            ]);
+            if (phase.result.status === 'passed') setPhase({ k: 'reveal', result: phase.result });
           }}
+        />
+      );
+
+    case 'reveal':
+      return (
+        <AnimalReveal
+          species={phase.result.animal.species}
+          rarity={phase.result.animal.rarity}
+          bonusLabel={
+            phase.result.tier === 'special' ? t('tierSpecial') : phase.result.tier === 'zone' ? t('tierZone') : null
+          }
+          onDone={leave}
+          onCollection={() => router.replace('/collection')}
         />
       );
 
