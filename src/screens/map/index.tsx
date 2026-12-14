@@ -3,18 +3,20 @@ import * as Location from 'expo-location';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
-import MapView, { PROVIDER_DEFAULT } from 'react-native-maps';
+import MapView, { Marker, PROVIDER_DEFAULT } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle as SvgCircle, Path } from 'react-native-svg';
 
 import { AppText } from '@/components/app-text';
 import { DuneScene } from '@/components/art/dune-scene';
+import { GuardianPin, GuardianSprite } from '@/components/art/guardian';
 import { SpotGlyph } from '@/components/art/spot-pin';
 import { GameButton } from '@/components/game-button';
-import { GearIcon, LocateIcon, PawIcon, StarIcon } from '@/components/icons';
+import { CompassIcon, GearIcon, LocateIcon, PawIcon } from '@/components/icons';
 import { desertMapStyle } from '@/components/map-style';
 import { Screen } from '@/components/screen';
 import { useI18n } from '@/i18n';
+import { isWalking, NAV_CAMERA, useNavCamera, type Motion } from '@/lib/nav-camera';
 import { useTestMode } from '@/lib/settings';
 import { loadReports, loadZones, type Report, type Zone } from '@/lib/zones';
 import { colors, radius, space } from '@/theme';
@@ -23,7 +25,7 @@ import type { LatLng } from '@/utils/geo';
 import { ZoneLayer } from './zone-layer';
 import { ZoneSheet, type Selection } from './zone-sheet';
 
-const OVERVIEW = { latitudeDelta: 0.3, longitudeDelta: 0.3 };
+const SPRITE = 60;
 
 export function MapScreen() {
   const { t } = useI18n();
@@ -33,6 +35,8 @@ export function MapScreen() {
 
   const [permission, requestPermission] = Location.useForegroundPermissions();
   const [me, setMe] = useState<LatLng | null>(null);
+  const [motion, setMotion] = useState<Motion>({ speed: null, course: null });
+  const [mapHeight, setMapHeight] = useState(0);
   const [locFailed, setLocFailed] = useState(false);
   const [locAttempt, setLocAttempt] = useState(0);
   const [zones, setZones] = useState<Zone[]>([]);
@@ -54,6 +58,10 @@ export function MapScreen() {
     let sub: Location.LocationSubscription | undefined;
     let cancelled = false;
     const toLatLng = (l: Location.LocationObject) => ({ latitude: l.coords.latitude, longitude: l.coords.longitude });
+    const onFix = (l: Location.LocationObject) => {
+      setMe(toLatLng(l));
+      setMotion({ speed: l.coords.speed, course: l.coords.heading });
+    };
 
     (async () => {
       try {
@@ -61,8 +69,9 @@ export function MapScreen() {
         if (last && !cancelled) setMe(toLatLng(last));
         const now = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }).catch(() => null);
         if (now && !cancelled) setMe(toLatLng(now));
-        sub = await Location.watchPositionAsync({ accuracy: Location.Accuracy.Balanced, distanceInterval: 10 }, (l) =>
-          setMe(toLatLng(l)),
+        sub = await Location.watchPositionAsync(
+          { accuracy: Location.Accuracy.High, distanceInterval: 2, timeInterval: 1000 },
+          onFix,
         );
         if (cancelled) sub.remove();
       } catch {
@@ -107,6 +116,11 @@ export function MapScreen() {
     }, [load]),
   );
 
+  const camera = useNavCamera(mapRef, me, motion);
+  const following = camera.mode === 'follow';
+  const padTop = following ? Math.round(mapHeight * NAV_CAMERA.playerFromTop) : 0;
+  const playerY = padTop + (mapHeight - padTop) / 2; // screen point the camera centres on
+
   const personal = useMemo(() => zones.filter((z) => !z.is_special), [zones]);
   const selectedId =
     selection?.kind === 'zone' ? selection.zone.id : selection?.kind === 'report' ? selection.report.id : null;
@@ -114,10 +128,16 @@ export function MapScreen() {
   function selectZone(z: Zone) {
     Haptics.selectionAsync().catch(() => {});
     setSelection({ kind: 'zone', zone: z });
+    camera.free();
     const span = (z.radius_m * 3) / 111_320;
-    mapRef.current?.animateToRegion(
-      { latitude: z.lat - span * 0.2, longitude: z.lng, latitudeDelta: span, longitudeDelta: span },
-      450,
+    mapRef.current?.animateCamera({ heading: 0, pitch: 0 }, { duration: 200 });
+    setTimeout(
+      () =>
+        mapRef.current?.animateToRegion(
+          { latitude: z.lat - span * 0.2, longitude: z.lng, latitudeDelta: span, longitudeDelta: span },
+          450,
+        ),
+      220,
     );
   }
 
@@ -126,21 +146,16 @@ export function MapScreen() {
     setSelection({ kind: 'report', report: r });
   }
 
-  function goMe() {
-    if (!me) return;
+  function recenter() {
     setSelection(null);
-    mapRef.current?.animateToRegion({ ...me, latitudeDelta: 0.02, longitudeDelta: 0.02 }, 450);
+    camera.follow();
   }
 
-  function goAllZones() {
+  function toggleFullMap() {
     const pts = zones.map((z) => ({ latitude: z.lat, longitude: z.lng }));
     if (me) pts.push(me);
-    if (pts.length === 0) return;
     setSelection(null);
-    mapRef.current?.fitToCoordinates(pts, {
-      edgePadding: { top: 160, bottom: 220, left: 60, right: 60 },
-      animated: true,
-    });
+    camera.toggleOverview(pts);
   }
 
   function startClean(zoneId: string | null) {
@@ -212,12 +227,23 @@ export function MapScreen() {
         ref={mapRef}
         style={StyleSheet.absoluteFill}
         provider={PROVIDER_DEFAULT}
-        initialRegion={{ ...me, ...OVERVIEW }}
+        initialCamera={{
+          center: me,
+          heading: 0,
+          pitch: NAV_CAMERA.pitch,
+          zoom: NAV_CAMERA.zoom,
+          altitude: NAV_CAMERA.altitude,
+        }}
+        mapPadding={{ top: padTop, bottom: 0, left: 0, right: 0 }}
+        onLayout={(e) => setMapHeight(e.nativeEvent.layout.height)}
+        onPanDrag={camera.release}
         customMapStyle={Platform.OS === 'android' ? desertMapStyle : undefined}
         mapType={Platform.OS === 'ios' ? 'mutedStandard' : 'standard'}
         userInterfaceStyle="light"
-        showsUserLocation
+        showsUserLocation={false}
         showsMyLocationButton={false}
+        pitchEnabled
+        rotateEnabled
         showsPointsOfInterests={false}
         showsBuildings
         showsTraffic={false}
@@ -232,7 +258,15 @@ export function MapScreen() {
           onSelectZone={selectZone}
           onSelectReport={selectReport}
         />
+        {!following && <PlayerMarker at={me} />}
       </MapView>
+
+      {/* Follow mode: the guardian stands still on screen while the map moves under him. */}
+      {following && mapHeight > 0 && (
+        <View pointerEvents="none" style={[styles.player, { top: playerY - SPRITE * 1.5 }]}>
+          <GuardianSprite size={SPRITE} walking={isWalking(motion)} />
+        </View>
+      )}
 
       {/* Top: zones this week + settings */}
       <View style={[styles.top, { paddingTop: insets.top + space.sm }]} pointerEvents="box-none">
@@ -272,12 +306,17 @@ export function MapScreen() {
       {/* Side: all zones + my location */}
       {!selection && (
         <View style={[styles.side, { bottom: insets.bottom + 132 }]} pointerEvents="box-none">
-          <RoundButton label={t('bonusSpots')} onPress={goAllZones} tone="gold">
-            <StarIcon color={colors.goldDeep} />
+          <RoundButton
+            label={camera.mode === 'overview' ? t('backToFollow') : t('fullMap')}
+            onPress={toggleFullMap}
+            tone={camera.mode === 'overview' ? 'teal' : 'gold'}>
+            <CompassIcon color={camera.mode === 'overview' ? colors.paper : colors.goldDeep} />
           </RoundButton>
-          <RoundButton label={t('myLocation')} onPress={goMe} tone="sand">
-            <LocateIcon color={colors.teal} />
-          </RoundButton>
+          {!following && (
+            <RoundButton label={t('recenter')} onPress={recenter} tone="sand">
+              <LocateIcon color={colors.teal} />
+            </RoundButton>
+          )}
         </View>
       )}
 
@@ -315,6 +354,20 @@ export function MapScreen() {
         />
       )}
     </Screen>
+  );
+}
+
+/** The guardian as a normal map marker (free and full-map modes). */
+function PlayerMarker({ at }: { at: LatLng }) {
+  const [frozen, setFrozen] = useState(false);
+  useEffect(() => {
+    const id = setTimeout(() => setFrozen(true), 800);
+    return () => clearTimeout(id);
+  }, []);
+  return (
+    <Marker coordinate={at} anchor={{ x: 0.5, y: 0.92 }} tracksViewChanges={!frozen} zIndex={50}>
+      <GuardianPin size={40} />
+    </Marker>
   );
 }
 
@@ -448,6 +501,7 @@ const styles = StyleSheet.create({
     ...shadow,
   },
   side: { position: 'absolute', end: space.lg, gap: space.md },
+  player: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
   round: {
     width: 48,
     height: 48,

@@ -59,6 +59,9 @@ export const en = {
 
   // Zones
   cleanHere: 'Clean here',
+  recenter: 'Re-center',
+  fullMap: 'Full map',
+  backToFollow: 'Back to walking view',
   zonesThisWeek: '{count} zones this week',
   daysLeft: '{days} days left',
   lastDay: 'Last day',
@@ -215,6 +218,9 @@ export const ar: Record<StringKey, string> = {
   spotsCount: '{count} مواقع قربك',
 
   cleanHere: 'نظّف هنا',
+  recenter: 'إعادة التمركز',
+  fullMap: 'الخريطة كاملة',
+  backToFollow: 'العودة لعرض المشي',
   zonesThisWeek: '{count} مناطق هذا الأسبوع',
   daysLeft: 'باقي {days} أيام',
   lastDay: 'آخر يوم',
