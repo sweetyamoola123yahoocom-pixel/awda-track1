@@ -5,25 +5,25 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
 import MapView, { PROVIDER_DEFAULT } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Circle as SvgCircle, Path } from 'react-native-svg';
 
 import { AppText } from '@/components/app-text';
 import { DuneScene } from '@/components/art/dune-scene';
 import { SpotGlyph } from '@/components/art/spot-pin';
 import { GameButton } from '@/components/game-button';
-import { CompassIcon, GearIcon, LocateIcon, PawIcon, StarIcon } from '@/components/icons';
+import { GearIcon, LocateIcon, PawIcon, StarIcon } from '@/components/icons';
 import { desertMapStyle } from '@/components/map-style';
 import { Screen } from '@/components/screen';
 import { useI18n } from '@/i18n';
 import { useTestMode } from '@/lib/settings';
-import { loadSpotsNear, type Spot } from '@/lib/spots';
+import { loadReports, loadZones, type Report, type Zone } from '@/lib/zones';
 import { colors, radius, space } from '@/theme';
-import { distanceMeters, type LatLng } from '@/utils/geo';
+import type { LatLng } from '@/utils/geo';
 
-import { SpotMarker } from './spot-marker';
-import { SpotSheet } from './spot-sheet';
+import { ZoneLayer } from './zone-layer';
+import { ZoneSheet, type Selection } from './zone-sheet';
 
-const REFETCH_AFTER_M = 800;
-const CLOSE_ZOOM = { latitudeDelta: 0.012, longitudeDelta: 0.012 };
+const OVERVIEW = { latitudeDelta: 0.3, longitudeDelta: 0.3 };
 
 export function MapScreen() {
   const { t } = useI18n();
@@ -35,10 +35,11 @@ export function MapScreen() {
   const [me, setMe] = useState<LatLng | null>(null);
   const [locFailed, setLocFailed] = useState(false);
   const [locAttempt, setLocAttempt] = useState(0);
-  const [spots, setSpots] = useState<Spot[]>([]);
+  const [zones, setZones] = useState<Zone[]>([]);
+  const [reports, setReports] = useState<Report[]>([]);
   const [loadError, setLoadError] = useState(false);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const lastFetchAt = useRef<LatLng | null>(null);
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const loadedFor = useRef<LatLng | null>(null);
 
   // Ask for location once, automatically, the first time.
   useEffect(() => {
@@ -56,15 +57,14 @@ export function MapScreen() {
 
     (async () => {
       try {
-      const last = await Location.getLastKnownPositionAsync().catch(() => null);
-      if (last && !cancelled) setMe(toLatLng(last));
-      const now = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }).catch(() => null);
-      if (now && !cancelled) setMe(toLatLng(now));
-      sub = await Location.watchPositionAsync(
-        { accuracy: Location.Accuracy.Balanced, distanceInterval: 15 },
-        (l) => setMe(toLatLng(l)),
-      );
-      if (cancelled) sub.remove();
+        const last = await Location.getLastKnownPositionAsync().catch(() => null);
+        if (last && !cancelled) setMe(toLatLng(last));
+        const now = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }).catch(() => null);
+        if (now && !cancelled) setMe(toLatLng(now));
+        sub = await Location.watchPositionAsync({ accuracy: Location.Accuracy.Balanced, distanceInterval: 10 }, (l) =>
+          setMe(toLatLng(l)),
+        );
+        if (cancelled) sub.remove();
       } catch {
         if (!cancelled) setLocFailed(true);
       }
@@ -76,25 +76,25 @@ export function MapScreen() {
     };
   }, [permission?.granted, locAttempt]);
 
-  const fetchSpots = useCallback(async (at: LatLng) => {
-    lastFetchAt.current = at;
+  const load = useCallback(async (at: LatLng) => {
+    loadedFor.current = at;
     setLoadError(false);
     try {
-      setSpots(await loadSpotsNear(at.latitude, at.longitude));
+      const [z, r] = await Promise.all([loadZones(at), loadReports()]);
+      setZones(z);
+      setReports(r);
     } catch {
-      lastFetchAt.current = null;
+      loadedFor.current = null;
       setLoadError(true);
     }
   }, []);
 
-  // Load spots on first fix, and again after walking a fair distance.
+  // Load zones once we know where the player is.
   useEffect(() => {
-    if (!me) return;
-    const last = lastFetchAt.current;
-    if (!last || distanceMeters(last, me) > REFETCH_AFTER_M) fetchSpots(me);
-  }, [me, fetchSpots]);
+    if (me && !loadedFor.current && !loadError) load(me);
+  }, [me, load, loadError]);
 
-  // Coming back from a cleanup: refresh, so cleaned spots disappear and new ones appear.
+  // Coming back from a cleanup or report: refresh reports (and zones, which may have expired).
   const meRef = useRef(me);
   useEffect(() => {
     meRef.current = me;
@@ -103,41 +103,49 @@ export function MapScreen() {
   useFocusEffect(
     useCallback(() => {
       focusCount.current += 1;
-      if (focusCount.current > 1 && meRef.current) fetchSpots(meRef.current);
-    }, [fetchSpots]),
+      if (focusCount.current > 1 && meRef.current) load(meRef.current);
+    }, [load]),
   );
 
-  const active = useMemo(() => spots.filter((s) => s.status === 'active'), [spots]);
-  const nearby = useMemo(() => active.filter((s) => !s.is_bonus), [active]);
-  const selected = active.find((s) => s.id === selectedId) ?? null;
-  const distanceTo = (s: Spot) => (me ? distanceMeters(me, { latitude: s.lat, longitude: s.lng }) : null);
+  const personal = useMemo(() => zones.filter((z) => !z.is_special), [zones]);
+  const selectedId =
+    selection?.kind === 'zone' ? selection.zone.id : selection?.kind === 'report' ? selection.report.id : null;
 
-  function select(s: Spot) {
+  function selectZone(z: Zone) {
     Haptics.selectionAsync().catch(() => {});
-    setSelectedId(s.id);
-    mapRef.current?.animateToRegion({ latitude: s.lat - 0.0015, longitude: s.lng, ...CLOSE_ZOOM }, 450);
+    setSelection({ kind: 'zone', zone: z });
+    const span = (z.radius_m * 3) / 111_320;
+    mapRef.current?.animateToRegion(
+      { latitude: z.lat - span * 0.2, longitude: z.lng, latitudeDelta: span, longitudeDelta: span },
+      450,
+    );
   }
 
-  function goNearest() {
-    if (!me || nearby.length === 0) return;
-    const best = nearby.reduce((a, b) => ((distanceTo(a) ?? Infinity) <= (distanceTo(b) ?? Infinity) ? a : b));
-    select(best);
+  function selectReport(r: Report) {
+    Haptics.selectionAsync().catch(() => {});
+    setSelection({ kind: 'report', report: r });
   }
 
   function goMe() {
     if (!me) return;
-    setSelectedId(null);
-    mapRef.current?.animateToRegion({ ...me, ...CLOSE_ZOOM }, 450);
+    setSelection(null);
+    mapRef.current?.animateToRegion({ ...me, latitudeDelta: 0.02, longitudeDelta: 0.02 }, 450);
   }
 
-  function goBonus() {
-    const bonus = active.filter((s) => s.is_bonus);
-    if (bonus.length === 0) return;
-    setSelectedId(null);
-    mapRef.current?.fitToCoordinates(
-      bonus.map((s) => ({ latitude: s.lat, longitude: s.lng })),
-      { edgePadding: { top: 160, bottom: 200, left: 60, right: 60 }, animated: true },
-    );
+  function goAllZones() {
+    const pts = zones.map((z) => ({ latitude: z.lat, longitude: z.lng }));
+    if (me) pts.push(me);
+    if (pts.length === 0) return;
+    setSelection(null);
+    mapRef.current?.fitToCoordinates(pts, {
+      edgePadding: { top: 160, bottom: 220, left: 60, right: 60 },
+      animated: true,
+    });
+  }
+
+  function startClean(zoneId: string | null) {
+    setSelection(null);
+    router.push(zoneId ? { pathname: '/clean', params: { zoneId } } : '/clean');
   }
 
   const comingSoon = (title: string) => Alert.alert(title, t('comingSoon'));
@@ -206,27 +214,34 @@ export function MapScreen() {
         ref={mapRef}
         style={StyleSheet.absoluteFill}
         provider={PROVIDER_DEFAULT}
-        initialRegion={{ ...me, ...CLOSE_ZOOM }}
+        initialRegion={{ ...me, ...OVERVIEW }}
         customMapStyle={Platform.OS === 'android' ? desertMapStyle : undefined}
         mapType={Platform.OS === 'ios' ? 'mutedStandard' : 'standard'}
         userInterfaceStyle="light"
         showsUserLocation
         showsMyLocationButton={false}
         showsPointsOfInterests={false}
+        showsBuildings
+        showsTraffic={false}
+        showsIndoors={false}
         toolbarEnabled={false}
         showsCompass={false}
-        onPress={() => setSelectedId(null)}>
-        {active.map((s) => (
-          <SpotMarker key={s.id} spot={s} selected={s.id === selectedId} onPress={() => select(s)} />
-        ))}
+        onPress={() => setSelection(null)}>
+        <ZoneLayer
+          zones={zones}
+          reports={reports}
+          selectedId={selectedId}
+          onSelectZone={selectZone}
+          onSelectReport={selectReport}
+        />
       </MapView>
 
-      {/* Top: player status + settings */}
+      {/* Top: zones this week + settings */}
       <View style={[styles.top, { paddingTop: insets.top + space.sm }]} pointerEvents="box-none">
         <View style={styles.statusChip}>
-          <SpotGlyph type="camp" color={colors.sunset} size={20} />
+          <ZoneDot />
           <AppText variant="label" color={colors.paper}>
-            {t('spotsCount', { count: nearby.length })}
+            {t('zonesThisWeek', { count: personal.length })}
           </AppText>
         </View>
         <View style={styles.flex} />
@@ -246,16 +261,16 @@ export function MapScreen() {
       {loadError && (
         <View style={[styles.errorBanner, { top: insets.top + 64 }]}>
           <AppText variant="small" color={colors.danger} style={styles.flex}>
-            {t('spotsLoadFailed')}
+            {t('zonesLoadFailed')}
           </AppText>
-          <GameButton label={t('tryAgain')} size="md" tone="sand" onPress={() => fetchSpots(me)} />
+          <GameButton label={t('tryAgain')} size="md" tone="sand" onPress={() => load(me)} />
         </View>
       )}
 
-      {/* Side: my location + jump to Al Dhafra bonus spots */}
-      {!selected && (
+      {/* Side: all zones + my location */}
+      {!selection && (
         <View style={[styles.side, { bottom: insets.bottom + 132 }]} pointerEvents="box-none">
-          <RoundButton label={t('bonusSpots')} onPress={goBonus} tone="gold">
+          <RoundButton label={t('bonusSpots')} onPress={goAllZones} tone="gold">
             <StarIcon color={colors.goldDeep} />
           </RoundButton>
           <RoundButton label={t('myLocation')} onPress={goMe} tone="sand">
@@ -264,21 +279,21 @@ export function MapScreen() {
         </View>
       )}
 
-      {/* Bottom bar */}
-      {!selected && (
+      {/* Bottom bar with the always-available Clean here button */}
+      {!selection && (
         <View style={[styles.bar, { paddingBottom: insets.bottom + space.sm }]}>
           <BarButton label={t('collection')} onPress={() => comingSoon(t('collection'))}>
             <PawIcon color={colors.teal} />
           </BarButton>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={t('nearest')}
-            onPress={goNearest}
+            accessibilityLabel={t('cleanHere')}
+            onPress={() => startClean(null)}
             style={({ pressed }) => [styles.bigButton, pressed && styles.bigButtonPressed]}>
             <View style={styles.bigButtonFace}>
-              <CompassIcon size={30} color={colors.paper} />
+              <CameraGlyph />
               <AppText variant="label" color={colors.paper} align="center">
-                {t('nearest')}
+                {t('cleanHere')}
               </AppText>
             </View>
           </Pressable>
@@ -288,20 +303,38 @@ export function MapScreen() {
         </View>
       )}
 
-      {selected && (
-        <SpotSheet
-          spot={selected}
-          distance={distanceTo(selected)}
+      {selection && (
+        <ZoneSheet
+          selection={selection}
+          me={me}
           testMode={testMode}
-          onClose={() => setSelectedId(null)}
-          onClean={() => {
-            const id = selected.id;
-            setSelectedId(null);
-            router.push({ pathname: '/clean/[spotId]', params: { spotId: id } });
-          }}
+          onClose={() => setSelection(null)}
+          onClean={startClean}
         />
       )}
     </Screen>
+  );
+}
+
+function ZoneDot() {
+  return (
+    <Svg width={18} height={18} viewBox="0 0 18 18">
+      <SvgCircle cx={9} cy={9} r={7.5} fill="rgba(43,163,160,0.5)" stroke={colors.paper} strokeWidth={2} />
+      <SvgCircle cx={9} cy={9} r={2.5} fill={colors.paper} />
+    </Svg>
+  );
+}
+
+function CameraGlyph() {
+  return (
+    <Svg width={30} height={30} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M4 8.5A2 2 0 0 1 6 6.5h1.6l1.2-2h6.4l1.2 2H18a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"
+        fill={colors.paper}
+      />
+      <SvgCircle cx={12} cy={12.6} r={3.6} fill={colors.sunset} />
+      <SvgCircle cx={12} cy={12.6} r={1.6} fill={colors.paper} />
+    </Svg>
   );
 }
 
@@ -429,15 +462,15 @@ const styles = StyleSheet.create({
   },
   barButton: { alignItems: 'center', gap: 2, minWidth: 88, paddingVertical: space.sm },
   bigButton: {
-    width: 84,
-    height: 84,
-    marginTop: -36,
+    width: 92,
+    height: 92,
+    marginTop: -40,
     borderRadius: radius.pill,
     backgroundColor: colors.sunsetDeep,
     paddingBottom: 6,
     ...shadow,
   },
-  bigButtonPressed: { paddingBottom: 1, marginTop: -31 },
+  bigButtonPressed: { paddingBottom: 1, marginTop: -35 },
   bigButtonFace: {
     flex: 1,
     borderRadius: radius.pill,

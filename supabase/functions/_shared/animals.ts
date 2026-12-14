@@ -1,6 +1,8 @@
 // Which animals live where, and how rare each one is. Keep in sync with src/lib/animals.ts in the app.
 export type Rarity = 'common' | 'rare' | 'legendary';
 export type Habitat = 'camp' | 'shore';
+/** normal = anywhere outdoors; zone = inside your zone; special = inside an Al Dhafra zone; report = litter report */
+export type Tier = 'normal' | 'zone' | 'special' | 'report';
 
 const SPECIES: Record<Habitat, Record<Rarity, string[]>> = {
   camp: {
@@ -15,14 +17,16 @@ const SPECIES: Record<Habitat, Record<Rarity, string[]>> = {
   },
 };
 
-// Chance of each rarity (out of 100). Al Dhafra bonus spots give much better odds.
-const ODDS: Record<'normal' | 'bonus', [number, number, number]> = {
-  normal: [65, 28, 7],
-  bonus: [35, 45, 20],
+// Chance of each rarity [common, rare, legendary] out of 100.
+const ODDS: Record<Tier, [number, number, number]> = {
+  normal: [70, 25, 5],
+  zone: [45, 40, 15],
+  special: [25, 45, 30],
+  report: [100, 0, 0], // small reward: a common animal
 };
 
-export function rollAnimal(habitat: Habitat, bonus: boolean): { species: string; rarity: Rarity } {
-  const [common, rare] = ODDS[bonus ? 'bonus' : 'normal'];
+export function rollAnimal(habitat: Habitat, tier: Tier): { species: string; rarity: Rarity } {
+  const [common, rare] = ODDS[tier];
   const r = Math.random() * 100;
   const rarity: Rarity = r < common ? 'common' : r < common + rare ? 'rare' : 'legendary';
   const pool = SPECIES[habitat][rarity];

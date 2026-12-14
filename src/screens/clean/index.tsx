@@ -29,7 +29,7 @@ type Phase =
   | { k: 'result'; result: Exclude<CleanupResult, { status: 'error' }> }
   | { k: 'error'; message: StringKey; retryVerify: boolean };
 
-export function CleanFlow({ spotId }: { spotId: string }) {
+export function CleanFlow({ zoneId }: { zoneId: string | null }) {
   const { t, lang } = useI18n();
   const insets = useSafeAreaInsets();
   const [permission, requestPermission] = useCameraPermissions();
@@ -56,10 +56,10 @@ export function CleanFlow({ spotId }: { spotId: string }) {
     let beforePath: string;
     try {
       beforePath = await beforeUpload.current!;
-      if (!afterPath.current) afterPath.current = await uploadPhoto(a.uri, `cleanups/${spotId}`, 'after');
+      if (!afterPath.current) afterPath.current = await uploadPhoto(a.uri, 'cleanups', 'after');
     } catch {
       // Upload failed: let them retry the upload with the same photos.
-      beforeUpload.current = uploadPhoto(b.uri, `cleanups/${spotId}`, 'before');
+      beforeUpload.current = uploadPhoto(b.uri, 'cleanups', 'before');
       beforeUpload.current.catch(() => {});
       return setPhase({ k: 'error', message: 'errUpload', retryVerify: true });
     }
@@ -69,7 +69,7 @@ export function CleanFlow({ spotId }: { spotId: string }) {
       (await Location.getLastKnownPositionAsync().catch(() => null));
 
     const result = await verifyCleanup({
-      spot_id: spotId,
+      zone_id: zoneId,
       before_path: beforePath,
       after_path: afterPath.current,
       before_taken_at: b.at,
@@ -117,7 +117,7 @@ export function CleanFlow({ spotId }: { spotId: string }) {
           onAccept={(uri, at) => {
             setBefore({ uri, at });
             // Start uploading now, while the player cleans.
-            beforeUpload.current = uploadPhoto(uri, `cleanups/${spotId}`, 'before');
+            beforeUpload.current = uploadPhoto(uri, 'cleanups', 'before');
             beforeUpload.current.catch(() => {});
             setPhase({ k: 'cleaning' });
           }}

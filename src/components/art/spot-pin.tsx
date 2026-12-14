@@ -1,7 +1,8 @@
 import Svg, { Circle, G, Path } from 'react-native-svg';
 
-import type { SpotType } from '@/lib/spots';
 import { colors } from '@/theme';
+
+export type SpotType = 'camp' | 'shore' | 'reported';
 
 const fills: Record<SpotType, { body: string; deep: string }> = {
   camp: { body: colors.sunset, deep: colors.sunsetDeep },
@@ -48,9 +49,9 @@ function SpotGlyphPaths({ type, color }: { type: SpotType; color: string }) {
 }
 
 /** Map pin: a teardrop in the spot colour, white disc, glyph; gold ring + star for bonus spots. */
-export function SpotPin({ type, bonus, selected }: { type: SpotType; bonus?: boolean; selected?: boolean }) {
+export function SpotPin({ type, bonus, selected, size = 1 }: { type: SpotType; bonus?: boolean; selected?: boolean; size?: number }) {
   const f = fills[type];
-  const scale = selected ? 1.18 : 1;
+  const scale = (selected ? 1.18 : 1) * size;
   const w = 52 * scale;
   const h = 64 * scale;
   return (

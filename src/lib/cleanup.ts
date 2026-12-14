@@ -11,6 +11,8 @@ export type CleanupResult =
       reason_en: string;
       reason_ar: string;
       cleanup_id?: string;
+      tier: 'normal' | 'zone' | 'special';
+      zone: { id: string; name_en: string; name_ar: string; is_special: boolean } | null;
       litter_items?: number;
       litter_types?: string[];
       animal: { species: string; rarity: Rarity };
@@ -34,7 +36,7 @@ export async function uploadPhoto(uri: string, folder: string, name: string): Pr
 }
 
 type VerifyInput = {
-  spot_id: string;
+  zone_id: string | null;
   before_path: string;
   after_path: string;
   before_taken_at: string;
