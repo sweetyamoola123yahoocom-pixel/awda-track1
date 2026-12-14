@@ -1,56 +1,64 @@
-# Welcome to your Expo app 👋
+# Dhafra Guardians (حُرّاس الظفرة)
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+**Team Hadouken · Tatweer Hackathon Edition 2 · Track 1 (Environment)**
 
-## Get started
+A free, family-friendly cleanup game for phones. Players clean litter outdoors, prove it with a BEFORE and AFTER photo checked by AI, and rescue Al Dhafra wildlife. Each player gets weekly zones near them with better animal odds; the special Al Dhafra zones (Liwa, Tal Moreeb, Al Mirfa beach, Ruwais) give the best odds. Fully bilingual: English and Arabic, with right-to-left layout.
 
-1. Install dependencies
+> This repo started as **Awda (عودة)**, our first web prototype. It is still here: see [The first prototype](#the-first-prototype-awda) below.
 
-   ```bash
-   npm install
-   ```
+## What the app does
 
-2. Start the app
+- **Sign up / sign in** (email + password).
+- **Navigation-style map:** the player is a guardian in a white kandoora and ghutra, seen from behind. The map is tilted, follows the player and turns with their walking direction (compass when standing still, GPS course when walking). Buttons: *Re-center* and *Full map*.
+- **Zones:** 2–3 personal zones within 20 km of each player, refreshed every week, plus 4 permanent gold Al Dhafra zones.
+- **Clean here, anywhere outdoors:** in-app camera only (no gallery). BEFORE photo → clean → AFTER photo within 15 minutes → AI check.
+- **AI photo check** (Gemini, server-side only) looks for: real litter in BEFORE, litter gone in AFTER, same place, outdoors, and not a photo of a screen or print. The server also blocks reused photos and enforces the time window.
+- **Rewards:** an animated animal reveal. Odds are normal anywhere, better inside your zone, best in an Al Dhafra zone.
+- **Collection:** all 8 Al Dhafra animals, with silhouettes for ones not found yet and a litter fact for each.
+- **Report litter:** one photo → it becomes a public marker on the map → a small reward.
+- **In-app feedback:** 1–5 stars plus text.
 
-   ```bash
-   npx expo start
-   ```
+## Tech
 
-In the output, you'll find options to open the app in a
+| Part | Tools |
+|---|---|
+| App | React Native + Expo SDK 58 (TypeScript, Expo Router), runs in **Expo Go** |
+| Map | `react-native-maps`: Google Maps on Android, Apple Maps on iPhone |
+| Backend | Supabase: Auth, Postgres with Row Level Security on every table, a private photo bucket, and Edge Functions |
+| AI | Google Gemini, called **only** from Supabase Edge Functions (`verify-cleanup`, `verify-report`). The key never ships in the app. |
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+```
+src/app/            routes (Expo Router)
+src/screens/        screen bodies: map, clean flow, collection, report, feedback, settings
+src/components/     buttons, text, art (animals, guardian, pins)
+src/lib/            Supabase client, zones, cleanup calls, nav-camera (all map camera logic)
+src/i18n/           English + Arabic strings
+supabase/migrations SQL: tables, RLS, zones, storage bucket
+supabase/functions  Edge Functions + shared helpers
+index.html          the first prototype (Awda), kept for its live demo
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+## Run it locally
 
-### Other setup steps
+1. `npm install`
+2. Copy `.env.example` to `.env` and fill in your Supabase project URL and **publishable** key. Never put the secret key or the Gemini key there.
+3. `npx expo start`, then scan the QR code with Expo Go.
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+**Server setup (Supabase):**
 
-## Learn more
+1. Apply `supabase/migrations`.
+2. Deploy both functions.
+3. Under Edge Functions → Secrets, set `GEMINI_API_KEY` and `GEMINI_MODEL`.
+4. Optional, for testers: `ALLOW_TEST_MODE=true`.
 
-To learn more about developing your project with Expo, look at the following resources:
+> ⚠️ **Test mode** lets testers clean indoors and pretend to be inside a zone. Remove it before the finals: delete the `ALLOW_TEST_MODE` secret and the code marked `TEST MODE`.
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+Tester instructions (English + Arabic): [TESTERS.md](TESTERS.md).
 
-## Join the community
+## The first prototype: Awda
 
-Join our community of developers creating universal apps.
+**🌍 Live demo: https://awda-track1.onrender.com**
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+A single static web page (`index.html`): a Leaflet/OpenStreetMap map of sample spots, before/after photos with simulated verification (hash checks against reused photos), habitat card packs and 10 animals, with everything saved in the browser. Open `index.html` in a browser or serve the folder with any static host; it has no build step and no keys.
+
+Free forever. No purchases.
