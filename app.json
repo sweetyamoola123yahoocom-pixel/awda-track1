@@ -49,15 +49,15 @@
         }
       },
       "eas": {
-        "projectId": "8db3d24a-8f67-40b5-8d14-aea1969442d8"
+        "projectId": "7472c9a5-425d-4ad8-b76f-750062580d00"
       }
     },
-    "owner": "locdom",
+    "owner": "locdoms-team",
     "runtimeVersion": {
       "policy": "sdkVersion"
     },
     "updates": {
-      "url": "https://u.expo.dev/8db3d24a-8f67-40b5-8d14-aea1969442d8"
+      "url": "https://u.expo.dev/7472c9a5-425d-4ad8-b76f-750062580d00"
     }
   }
 }

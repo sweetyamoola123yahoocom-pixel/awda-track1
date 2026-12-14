@@ -19,11 +19,11 @@ Thank you for testing! This is an early test version, so some things will be rou
    - **Android:** open Expo Go → **Scan QR code** → scan the code below, or tap the link.
    - **iPhone:** open the normal **Camera** app → point it at the QR code → tap the banner. Or tap the link.
 
-   **Link:** `exp://u.expo.dev/8db3d24a-8f67-40b5-8d14-aea1969442d8?channel-name=preview&runtime-version=exposdk:58.0.0`
+   **Link:** `exp://u.expo.dev/7472c9a5-425d-4ad8-b76f-750062580d00?channel-name=preview&runtime-version=exposdk:58.0.0`
 
    ![QR code](assets/images/expo-go-qr.png)
 
-3. The first load takes 10–30 seconds. You don't need an Expo account.
+3. The first load takes 10–30 seconds. **iPhone + Expo Go:** you need a free Expo account, signed in to Expo Go, and an invite to the team. Or just use the web link: https://sweetyamoola123yahoocom-pixel.github.io/awda-track1/
 
 ### 2. Create your guardian
 - Tap **Create account**. Use any email and a password of 6+ characters (no confirmation email), and choose a guardian name.
@@ -72,11 +72,11 @@ Your cleanup photos are checked by an AI service (Google Gemini). **Please photo
    - **أندرويد:** افتح Expo Go ← **Scan QR code** ← امسح الرمز أدناه، أو اضغط على الرابط.
    - **آيفون:** افتح تطبيق **الكاميرا** العادي ← وجّهه نحو رمز QR ← اضغط على الإشعار. أو اضغط على الرابط.
 
-   **الرابط:** `exp://u.expo.dev/8db3d24a-8f67-40b5-8d14-aea1969442d8?channel-name=preview&runtime-version=exposdk:58.0.0`
+   **الرابط:** `exp://u.expo.dev/7472c9a5-425d-4ad8-b76f-750062580d00?channel-name=preview&runtime-version=exposdk:58.0.0`
 
    ![QR code](assets/images/expo-go-qr.png)
 
-3. التحميل الأول يستغرق من ١٠ إلى ٣٠ ثانية. لا تحتاج إلى حساب Expo.
+3. التحميل الأول يستغرق من ١٠ إلى ٣٠ ثانية. **آيفون مع Expo Go:** تحتاج حساب Expo مجانياً مسجّلاً في Expo Go ودعوة إلى الفريق. أو استخدم رابط الويب: https://sweetyamoola123yahoocom-pixel.github.io/awda-track1/
 
 ### ٢. أنشئ حارسك
 - اضغط **حساب جديد**. استخدم أي بريد إلكتروني وكلمة مرور من ٦ أحرف أو أكثر (لا توجد رسالة تأكيد)، واختر اسماً للحارس.
