@@ -12,7 +12,7 @@ import { useI18n } from '@/i18n';
 import { colors, radius, space } from '@/theme';
 
 type Props = {
-  step: 'before' | 'after';
+  step: 'before' | 'after' | 'report';
   ghostUri?: string;
   onCancel: () => void;
   onAccept: (uri: string, takenAt: string) => void;
@@ -39,9 +39,9 @@ export function Capture({ step, ghostUri, onCancel, onAccept }: Props) {
     }
   }
 
-  const label = step === 'before' ? t('stepBefore') : t('stepAfter');
-  const tip = step === 'before' ? t('beforeTip') : t('afterTip');
-  const accent = step === 'before' ? colors.sunset : colors.shore;
+  const label = step === 'before' ? t('stepBefore') : step === 'after' ? t('stepAfter') : t('reportStep');
+  const tip = step === 'before' ? t('beforeTip') : step === 'after' ? t('afterTip') : t('reportTip');
+  const accent = step === 'before' ? colors.sunset : step === 'after' ? colors.shore : colors.teal;
 
   return (
     <View style={styles.root}>
@@ -95,7 +95,7 @@ export function Capture({ step, ghostUri, onCancel, onAccept }: Props) {
           <View style={styles.choiceRow}>
             <GameButton label={t('retake')} tone="sand" onPress={() => setShot(null)} style={styles.flex} />
             <GameButton
-              label={step === 'before' ? t('usePhoto') : t('checkCleanup')}
+              label={step === 'before' ? t('usePhoto') : step === 'after' ? t('checkCleanup') : t('sendReport')}
               onPress={() => onAccept(shot.uri, shot.at)}
               style={styles.flex}
             />

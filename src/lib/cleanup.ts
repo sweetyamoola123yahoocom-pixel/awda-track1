@@ -58,3 +58,26 @@ export async function verifyCleanup(input: VerifyInput): Promise<CleanupResult> 
   }
   return data as CleanupResult;
 }
+
+export type ReportResult =
+  | { status: 'passed'; reason_en: string; reason_ar: string; report_id: string; animal: { species: string; rarity: Rarity } }
+  | { status: 'failed'; code: string; reason_en: string; reason_ar: string }
+  | { status: 'error'; code: string };
+
+export async function verifyReport(input: {
+  photo_path: string;
+  lat: number;
+  lng: number;
+  test_mode: boolean;
+}): Promise<ReportResult> {
+  const { data, error } = await supabase.functions.invoke('verify-report', { body: input });
+  if (error) {
+    let code = 'network';
+    if (error instanceof FunctionsHttpError) {
+      const body = await error.context.json().catch(() => null);
+      code = body?.error ?? `http_${error.context.status}`;
+    }
+    return { status: 'error', code };
+  }
+  return data as ReportResult;
+}

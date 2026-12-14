@@ -67,6 +67,16 @@ export function Settings() {
 
         <View style={styles.section}>
           <AppText variant="heading" color={colors.teal}>
+            {t('feedbackTitle')}
+          </AppText>
+          <AppText variant="small" color={colors.ink}>
+            {t('feedbackIntro')}
+          </AppText>
+          <GameButton label={t('feedbackSend')} tone="teal" size="md" onPress={() => router.push('/feedback')} />
+        </View>
+
+        <View style={styles.section}>
+          <AppText variant="heading" color={colors.teal}>
             {t('account')}
           </AppText>
           <AppText color={colors.inkSoft}>{session?.user.email}</AppText>

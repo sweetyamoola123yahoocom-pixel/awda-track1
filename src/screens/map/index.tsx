@@ -2,7 +2,7 @@ import * as Haptics from 'expo-haptics';
 import * as Location from 'expo-location';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
 import MapView, { PROVIDER_DEFAULT } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle as SvgCircle, Path } from 'react-native-svg';
@@ -148,8 +148,6 @@ export function MapScreen() {
     router.push(zoneId ? { pathname: '/clean', params: { zoneId } } : '/clean');
   }
 
-  const comingSoon = (title: string) => Alert.alert(title, t('comingSoon'));
-
   // ── Location not allowed ──
   if (permission && !permission.granted && permission.status !== 'undetermined') {
     return (
@@ -245,6 +243,10 @@ export function MapScreen() {
           </AppText>
         </View>
         <View style={styles.flex} />
+        <RoundButton label={t('feedback')} onPress={() => router.push('/feedback')} tone="sand">
+          <ChatGlyph />
+        </RoundButton>
+        <View style={{ width: space.sm }} />
         <RoundButton label={t('settings')} onPress={() => router.push('/settings')} tone="teal">
           <GearIcon color={colors.paper} />
         </RoundButton>
@@ -297,7 +299,7 @@ export function MapScreen() {
               </AppText>
             </View>
           </Pressable>
-          <BarButton label={t('report')} onPress={() => comingSoon(t('report'))}>
+          <BarButton label={t('report')} onPress={() => router.push('/report')}>
             <SpotGlyph type="reported" color={colors.teal} size={24} />
           </BarButton>
         </View>
@@ -321,6 +323,17 @@ function ZoneDot() {
     <Svg width={18} height={18} viewBox="0 0 18 18">
       <SvgCircle cx={9} cy={9} r={7.5} fill="rgba(43,163,160,0.5)" stroke={colors.paper} strokeWidth={2} />
       <SvgCircle cx={9} cy={9} r={2.5} fill={colors.paper} />
+    </Svg>
+  );
+}
+
+function ChatGlyph() {
+  return (
+    <Svg width={24} height={24} viewBox="0 0 24 24">
+      <Path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H11l-4.5 4v-4h0A2.5 2.5 0 0 1 4 13.5z" fill={colors.teal} />
+      <SvgCircle cx={8.5} cy={9.5} r={1.3} fill={colors.paper} />
+      <SvgCircle cx={12} cy={9.5} r={1.3} fill={colors.paper} />
+      <SvgCircle cx={15.5} cy={9.5} r={1.3} fill={colors.paper} />
     </Svg>
   );
 }

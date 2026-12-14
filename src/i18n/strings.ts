@@ -128,6 +128,27 @@ export const en = {
   collectionHint: 'Clean litter outdoors to rescue animals. Zones give better odds.',
   loadFailed: 'Could not load. Check your internet.',
 
+  // Report litter
+  reportStep: 'REPORT LITTER',
+  reportTip: "Photograph litter you can't clean right now. Other guardians will see it on the map.",
+  sendReport: 'Send report',
+  reportChecking: 'Checking your photo…',
+  reportPassTitle: 'Report sent!',
+  reportPassBody: 'Thank you, guardian. The litter is now on the map for everyone.',
+  reportFailTitle: 'Report not accepted',
+  errNeedLocation: 'We need your location to place the report on the map. Turn on location and try again.',
+  errTooManyReports: "You have reached today's report limit. Try again tomorrow.",
+
+  // Feedback
+  feedback: 'Feedback',
+  feedbackTitle: 'Send feedback',
+  feedbackIntro: 'You are one of our first testers. Tell us what worked, what broke and what felt confusing.',
+  feedbackRating: 'How much did you enjoy it?',
+  feedbackPlaceholder: 'What worked? What broke? Ideas?',
+  feedbackSend: 'Send feedback',
+  feedbackThanks: 'Thank you! Your feedback was sent.',
+  feedbackNeedRating: 'Tap the stars to give a rating first.',
+
   // Settings
   language: 'Language',
   testModeTitle: 'TEST MODE',
@@ -260,6 +281,25 @@ export const ar: Record<StringKey, string> = {
   habitatShoreShort: 'شاطئ',
   collectionHint: 'نظّف النفايات في الهواء الطلق لإنقاذ الحيوانات. المناطق تعطي فرصاً أفضل.',
   loadFailed: 'تعذّر التحميل. تحقق من الإنترنت.',
+
+  reportStep: 'إبلاغ عن نفايات',
+  reportTip: 'صوّر نفايات لا تستطيع تنظيفها الآن. سيراها الحُرّاس الآخرون على الخريطة.',
+  sendReport: 'أرسل البلاغ',
+  reportChecking: 'نتحقق من صورتك…',
+  reportPassTitle: 'تم إرسال البلاغ!',
+  reportPassBody: 'شكراً أيها الحارس. النفايات الآن على الخريطة للجميع.',
+  reportFailTitle: 'لم يُقبل البلاغ',
+  errNeedLocation: 'نحتاج موقعك لوضع البلاغ على الخريطة. فعّل الموقع وحاول مجدداً.',
+  errTooManyReports: 'وصلت إلى حد البلاغات اليوم. حاول غداً.',
+
+  feedback: 'ملاحظات',
+  feedbackTitle: 'أرسل ملاحظاتك',
+  feedbackIntro: 'أنت من أوائل المختبرين. أخبرنا بما نجح وما تعطّل وما كان مربكاً.',
+  feedbackRating: 'كم استمتعت باللعبة؟',
+  feedbackPlaceholder: 'ما الذي نجح؟ ما الذي تعطّل؟ أفكار؟',
+  feedbackSend: 'أرسل الملاحظات',
+  feedbackThanks: 'شكراً! تم إرسال ملاحظاتك.',
+  feedbackNeedRating: 'اضغط على النجوم لاختيار تقييم أولاً.',
 
   language: 'اللغة',
   testModeTitle: 'وضع الاختبار',

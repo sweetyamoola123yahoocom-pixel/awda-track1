@@ -60,6 +60,8 @@ function RootNavigator() {
         <Stack.Screen name="index" />
         <Stack.Screen name="settings" />
         <Stack.Screen name="collection" />
+        <Stack.Screen name="feedback" />
+        <Stack.Screen name="report" options={{ animation: 'slide_from_bottom', gestureEnabled: false }} />
         <Stack.Screen name="clean" options={{ animation: 'slide_from_bottom', gestureEnabled: false }} />
       </Stack.Protected>
       <Stack.Protected guard={!session}>
