@@ -1,0 +1,95 @@
+/* Web map look: warm the street tiles towards the game's sand palette. */
+.dg-tiles {
+  filter: sepia(0.35) saturate(1.15) hue-rotate(-8deg) brightness(1.02);
+}
+
+.leaflet-container {
+  font-family: 'Cairo_600SemiBold', system-ui, sans-serif;
+}
+
+/* Zone name labels */
+.dg-label {
+  width: auto !important;
+  height: auto !important;
+  transform-origin: center;
+  white-space: nowrap;
+  border-radius: 16px;
+  border: 2px solid;
+  padding: 3px 12px;
+  text-align: center;
+  line-height: 1.25;
+  box-shadow: 0 3px 8px rgba(9, 59, 63, 0.25);
+  translate: -50% -50%;
+  cursor: pointer;
+}
+.dg-label b {
+  display: block;
+  font-family: 'BalooBhaijaan2_700Bold', system-ui, sans-serif;
+  font-size: 14px;
+}
+.dg-label span {
+  display: block;
+  font-size: 11px;
+}
+.dg-label-personal {
+  background: #0f5257;
+  border-color: #093b3f;
+  color: #fff9ec;
+}
+.dg-label-personal span {
+  color: #f6e7c6;
+}
+.dg-label-special {
+  background: #ffe49a;
+  border-color: #e8b931;
+  color: #a97d0c;
+}
+.dg-label-special span {
+  color: #1c2b2d;
+}
+
+.dg-flag {
+  background: none;
+  border: none;
+}
+
+/* The guardian */
+.dg-player {
+  background: none;
+  border: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+}
+.dg-ring {
+  position: absolute;
+  bottom: 0;
+  left: 6px;
+  width: 48px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2.5px solid #0f5257;
+  background: rgba(43, 163, 160, 0.25);
+}
+.dg-body {
+  position: relative;
+  line-height: 0;
+  margin-bottom: 5px;
+}
+.dg-walking .dg-body {
+  animation: dg-bob 0.92s ease-in-out infinite;
+}
+@keyframes dg-bob {
+  0%,
+  50%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  25% {
+    transform: translateY(-3px) rotate(2.5deg);
+  }
+  75% {
+    transform: translateY(-3px) rotate(-2.5deg);
+  }
+}

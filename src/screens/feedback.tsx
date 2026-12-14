@@ -9,7 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText } from '@/components/app-text';
 import { GameButton } from '@/components/game-button';
 import { BackIcon, StarIcon } from '@/components/icons';
-import { Screen } from '@/components/screen';
+import { ltrProps, ltrStyle, Screen } from '@/components/screen';
 import { TextField } from '@/components/text-field';
 import { useI18n } from '@/i18n';
 import { supabase } from '@/lib/supabase';
@@ -56,7 +56,7 @@ export function FeedbackScreen() {
 
       {sent ? (
         <View style={styles.thanks}>
-          <Animated.View entering={ZoomIn.springify().damping(9)} style={styles.stars}>
+          <Animated.View entering={ZoomIn.springify().damping(9)} {...ltrProps} style={[styles.stars, ltrStyle]}>
             {[1, 2, 3, 4, 5].map((n) => (
               <StarIcon key={n} size={40} color={n <= rating ? colors.gold : colors.sandDeep} />
             ))}
@@ -77,7 +77,7 @@ export function FeedbackScreen() {
               <AppText variant="heading" color={colors.teal}>
                 {t('feedbackRating')}
               </AppText>
-              <View style={styles.stars}>
+              <View {...ltrProps} style={[styles.stars, ltrStyle]}>
                 {[1, 2, 3, 4, 5].map((n) => (
                   <Pressable
                     key={n}
@@ -140,7 +140,7 @@ const styles = StyleSheet.create({
   },
   content: { padding: space.xl, gap: space.lg },
   card: { backgroundColor: colors.sandLight, borderRadius: radius.lg, padding: space.lg, gap: space.md },
-  stars: { flexDirection: 'row', justifyContent: 'center', gap: space.sm, direction: 'ltr' },
+  stars: { flexDirection: 'row', justifyContent: 'center', gap: space.sm },
   pressed: { transform: [{ scale: 0.9 }] },
   message: { minHeight: 130, textAlignVertical: 'top' },
   thanks: { flex: 1, justifyContent: 'center', padding: space.xl, gap: space.xl },

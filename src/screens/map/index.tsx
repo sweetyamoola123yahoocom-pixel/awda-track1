@@ -3,42 +3,41 @@ import * as Location from 'expo-location';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
-import MapView, { Marker, PROVIDER_DEFAULT } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle as SvgCircle, Path } from 'react-native-svg';
 
 import { AppText } from '@/components/app-text';
 import { DuneScene } from '@/components/art/dune-scene';
-import { GuardianPin, GuardianSprite } from '@/components/art/guardian';
 import { SpotGlyph } from '@/components/art/spot-pin';
 import { GameButton } from '@/components/game-button';
 import { CompassIcon, GearIcon, LocateIcon, PawIcon } from '@/components/icons';
-import { desertMapStyle } from '@/components/map-style';
 import { Screen } from '@/components/screen';
 import { useI18n } from '@/i18n';
-import { isWalking, NAV_CAMERA, useNavCamera, type Motion } from '@/lib/nav-camera';
+import type { CameraMode, Motion } from '@/lib/nav-camera';
 import { useTestMode } from '@/lib/settings';
 import { loadReports, loadZones, type Report, type Zone } from '@/lib/zones';
 import { colors, radius, space } from '@/theme';
 import type { LatLng } from '@/utils/geo';
 
-import { ZoneLayer } from './zone-layer';
+import { GameMap, type GameMapHandle } from './game-map';
 import { ZoneSheet, type Selection } from './zone-sheet';
 
-const SPRITE = 60;
+// Web only: teachers on laptops (or who block location) can still play from Liwa.
+const DEMO_LOCATION: LatLng = { latitude: 23.1285, longitude: 53.7815 };
 
 export function MapScreen() {
   const { t } = useI18n();
   const insets = useSafeAreaInsets();
   const testMode = useTestMode();
-  const mapRef = useRef<MapView>(null);
+  const mapRef = useRef<GameMapHandle>(null);
+  const [mode, setMode] = useState<CameraMode>('follow');
 
   const [permission, requestPermission] = Location.useForegroundPermissions();
   const [me, setMe] = useState<LatLng | null>(null);
   const [motion, setMotion] = useState<Motion>({ speed: null, course: null });
-  const [mapHeight, setMapHeight] = useState(0);
   const [locFailed, setLocFailed] = useState(false);
   const [locAttempt, setLocAttempt] = useState(0);
+  const [demo, setDemo] = useState(false);
   const [zones, setZones] = useState<Zone[]>([]);
   const [reports, setReports] = useState<Report[]>([]);
   const [loadError, setLoadError] = useState(false);
@@ -54,7 +53,7 @@ export function MapScreen() {
 
   // Follow the player's position while the map is open.
   useEffect(() => {
-    if (!permission?.granted) return;
+    if (!permission?.granted || demo) return;
     let sub: Location.LocationSubscription | undefined;
     let cancelled = false;
     const toLatLng = (l: Location.LocationObject) => ({ latitude: l.coords.latitude, longitude: l.coords.longitude });
@@ -83,7 +82,7 @@ export function MapScreen() {
       cancelled = true;
       sub?.remove();
     };
-  }, [permission?.granted, locAttempt]);
+  }, [permission?.granted, locAttempt, demo]);
 
   const load = useCallback(async (at: LatLng) => {
     loadedFor.current = at;
@@ -116,10 +115,7 @@ export function MapScreen() {
     }, [load]),
   );
 
-  const camera = useNavCamera(mapRef, me, motion);
-  const following = camera.mode === 'follow';
-  const padTop = following ? Math.round(mapHeight * NAV_CAMERA.playerFromTop) : 0;
-  const playerY = padTop + (mapHeight - padTop) / 2; // screen point the camera centres on
+  const following = mode === 'follow';
 
   const personal = useMemo(() => zones.filter((z) => !z.is_special), [zones]);
   const selectedId =
@@ -128,18 +124,10 @@ export function MapScreen() {
   function selectZone(z: Zone) {
     Haptics.selectionAsync().catch(() => {});
     setSelection({ kind: 'zone', zone: z });
-    camera.free();
-    const span = (z.radius_m * 3) / 111_320;
-    mapRef.current?.animateCamera({ heading: 0, pitch: 0 }, { duration: 200 });
-    setTimeout(
-      () =>
-        mapRef.current?.animateToRegion(
-          { latitude: z.lat - span * 0.2, longitude: z.lng, latitudeDelta: span, longitudeDelta: span },
-          450,
-        ),
-      220,
-    );
+    mapRef.current?.focusZone(z);
   }
+
+  const clearSelection = useCallback(() => setSelection(null), []);
 
   function selectReport(r: Report) {
     Haptics.selectionAsync().catch(() => {});
@@ -148,15 +136,23 @@ export function MapScreen() {
 
   function recenter() {
     setSelection(null);
-    camera.follow();
+    mapRef.current?.recenter();
   }
 
   function toggleFullMap() {
     const pts = zones.map((z) => ({ latitude: z.lat, longitude: z.lng }));
     if (me) pts.push(me);
     setSelection(null);
-    camera.toggleOverview(pts);
+    mapRef.current?.toggleOverview(pts);
   }
+
+  const chooseDemo = () => {
+    setDemo(true);
+    setLocFailed(false);
+    setMe(DEMO_LOCATION);
+  };
+  const demoButton =
+    Platform.OS === 'web' ? <GameButton label={t('useDemoLocation')} tone="sand" size="md" onPress={chooseDemo} /> : null;
 
   function startClean(zoneId: string | null) {
     setSelection(null);
@@ -164,7 +160,7 @@ export function MapScreen() {
   }
 
   // ── Location not allowed ──
-  if (permission && !permission.granted && permission.status !== 'undetermined') {
+  if (!demo && permission && !permission.granted && permission.status !== 'undetermined') {
     return (
       <Screen>
         <DuneScene height={300} />
@@ -180,6 +176,7 @@ export function MapScreen() {
           ) : (
             <GameButton label={t('openSettings')} onPress={() => Linking.openSettings()} />
           )}
+          {demoButton}
         </View>
       </Screen>
     );
@@ -204,6 +201,7 @@ export function MapScreen() {
               setLocAttempt((n) => n + 1);
             }}
           />
+          {demoButton}
         </View>
       </Screen>
     );
@@ -217,56 +215,25 @@ export function MapScreen() {
         <AppText variant="heading" color={colors.teal} align="center">
           {t('findingSpots')}
         </AppText>
+        {demoButton}
       </Screen>
     );
   }
 
   return (
     <Screen>
-      <MapView
+      <GameMap
         ref={mapRef}
-        style={StyleSheet.absoluteFill}
-        provider={PROVIDER_DEFAULT}
-        initialCamera={{
-          center: me,
-          heading: 0,
-          pitch: NAV_CAMERA.pitch,
-          zoom: NAV_CAMERA.zoom,
-          altitude: NAV_CAMERA.altitude,
-        }}
-        mapPadding={{ top: padTop, bottom: 0, left: 0, right: 0 }}
-        onLayout={(e) => setMapHeight(e.nativeEvent.layout.height)}
-        onPanDrag={camera.release}
-        customMapStyle={Platform.OS === 'android' ? desertMapStyle : undefined}
-        mapType={Platform.OS === 'ios' ? 'mutedStandard' : 'standard'}
-        userInterfaceStyle="light"
-        showsUserLocation={false}
-        showsMyLocationButton={false}
-        pitchEnabled
-        rotateEnabled
-        showsPointsOfInterests={false}
-        showsBuildings
-        showsTraffic={false}
-        showsIndoors={false}
-        toolbarEnabled={false}
-        showsCompass={false}
-        onPress={() => setSelection(null)}>
-        <ZoneLayer
-          zones={zones}
-          reports={reports}
-          selectedId={selectedId}
-          onSelectZone={selectZone}
-          onSelectReport={selectReport}
-        />
-        {!following && <PlayerMarker at={me} />}
-      </MapView>
-
-      {/* Follow mode: the guardian stands still on screen while the map moves under him. */}
-      {following && mapHeight > 0 && (
-        <View pointerEvents="none" style={[styles.player, { top: playerY - SPRITE * 1.5 }]}>
-          <GuardianSprite size={SPRITE} walking={isWalking(motion)} />
-        </View>
-      )}
+        me={me}
+        motion={motion}
+        zones={zones}
+        reports={reports}
+        selectedId={selectedId}
+        onSelectZone={selectZone}
+        onSelectReport={selectReport}
+        onPressMap={clearSelection}
+        onModeChange={setMode}
+      />
 
       {/* Top: zones this week + settings */}
       <View style={[styles.top, { paddingTop: insets.top + space.sm }]} pointerEvents="box-none">
@@ -286,10 +253,10 @@ export function MapScreen() {
         </RoundButton>
       </View>
 
-      {testMode && (
+      {(testMode || demo) && (
         <View style={[styles.testBadge, { top: insets.top + 64 }]} pointerEvents="none">
           <AppText variant="label" color={colors.ink} align="center">
-            {t('testModeOn')}
+            {[testMode && t('testModeOn'), demo && t('demoLocation')].filter(Boolean).join(' · ')}
           </AppText>
         </View>
       )}
@@ -307,10 +274,10 @@ export function MapScreen() {
       {!selection && (
         <View style={[styles.side, { bottom: insets.bottom + 132 }]} pointerEvents="box-none">
           <RoundButton
-            label={camera.mode === 'overview' ? t('backToFollow') : t('fullMap')}
+            label={mode === 'overview' ? t('backToFollow') : t('fullMap')}
             onPress={toggleFullMap}
-            tone={camera.mode === 'overview' ? 'teal' : 'gold'}>
-            <CompassIcon color={camera.mode === 'overview' ? colors.paper : colors.goldDeep} />
+            tone={mode === 'overview' ? 'teal' : 'gold'}>
+            <CompassIcon color={mode === 'overview' ? colors.paper : colors.goldDeep} />
           </RoundButton>
           {!following && (
             <RoundButton label={t('recenter')} onPress={recenter} tone="sand">
@@ -354,20 +321,6 @@ export function MapScreen() {
         />
       )}
     </Screen>
-  );
-}
-
-/** The guardian as a normal map marker (free and full-map modes). */
-function PlayerMarker({ at }: { at: LatLng }) {
-  const [frozen, setFrozen] = useState(false);
-  useEffect(() => {
-    const id = setTimeout(() => setFrozen(true), 800);
-    return () => clearTimeout(id);
-  }, []);
-  return (
-    <Marker coordinate={at} anchor={{ x: 0.5, y: 0.92 }} tracksViewChanges={!frozen} zIndex={50}>
-      <GuardianPin size={40} />
-    </Marker>
   );
 }
 
@@ -501,7 +454,6 @@ const styles = StyleSheet.create({
     ...shadow,
   },
   side: { position: 'absolute', end: space.lg, gap: space.md },
-  player: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
   round: {
     width: 48,
     height: 48,

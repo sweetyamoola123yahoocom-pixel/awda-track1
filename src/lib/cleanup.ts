@@ -1,6 +1,6 @@
-import { File } from 'expo-file-system';
 import { FunctionsHttpError } from '@supabase/supabase-js';
 
+import { photoBytes } from './photo-bytes';
 import { supabase } from './supabase';
 
 export type Rarity = 'common' | 'rare' | 'legendary';
@@ -25,9 +25,9 @@ export async function uploadPhoto(uri: string, folder: string, name: string): Pr
   const { data: auth } = await supabase.auth.getUser();
   const uid = auth.user?.id;
   if (!uid) throw new Error('not signed in');
-  const bytes = await new File(uri).bytes();
+  const bytes = await photoBytes(uri);
   const path = `${uid}/${folder}/${Date.now()}-${name}.jpg`;
-  const { error } = await supabase.storage.from('photos').upload(path, bytes.slice().buffer as ArrayBuffer, {
+  const { error } = await supabase.storage.from('photos').upload(path, bytes, {
     contentType: 'image/jpeg',
     upsert: false,
   });

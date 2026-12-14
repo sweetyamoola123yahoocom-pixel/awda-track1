@@ -1,13 +1,16 @@
 import { useSyncExternalStore } from 'react';
+import { Platform } from 'react-native';
 
 import { readSetting, writeSetting } from './storage';
 
-// ⚠️ TEST MODE — lets testers play from home by skipping the 200 m distance check.
+// ⚠️ TEST MODE — lets testers clean indoors at home and pretend to be inside a zone.
 // REMOVE BEFORE THE FINALS (search the code for "TEST MODE").
 const TEST_MODE_KEY = 'dg.testMode';
 
 const listeners = new Set<() => void>();
-let testMode = readSetting(TEST_MODE_KEY) === '1';
+// Starts ON in the web test link (teachers test at home); OFF on phones until switched on.
+const stored = readSetting(TEST_MODE_KEY);
+let testMode = stored == null ? Platform.OS === 'web' : stored === '1';
 
 export function setTestMode(on: boolean) {
   testMode = on;

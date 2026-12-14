@@ -60,6 +60,8 @@ export const en = {
   // Zones
   cleanHere: 'Clean here',
   recenter: 'Re-center',
+  useDemoLocation: 'Use a demo location (Liwa)',
+  demoLocation: 'Demo location: Liwa',
   fullMap: 'Full map',
   backToFollow: 'Back to walking view',
   zonesThisWeek: '{count} zones this week',
@@ -219,6 +221,8 @@ export const ar: Record<StringKey, string> = {
 
   cleanHere: 'نظّف هنا',
   recenter: 'إعادة التمركز',
+  useDemoLocation: 'استخدم موقعاً تجريبياً (ليوا)',
+  demoLocation: 'موقع تجريبي: ليوا',
   fullMap: 'الخريطة كاملة',
   backToFollow: 'العودة لعرض المشي',
   zonesThisWeek: '{count} مناطق هذا الأسبوع',
