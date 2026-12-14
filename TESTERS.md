@@ -19,7 +19,9 @@ Thank you for testing! This is an early test version, so some things will be rou
    - **Android:** open Expo Go → **Scan QR code** → scan the code below, or tap the link.
    - **iPhone:** open the normal **Camera** app → point it at the QR code → tap the banner. Or tap the link.
 
-   **Link:** `LINK_GOES_HERE`
+   **Link:** `exp://u.expo.dev/8db3d24a-8f67-40b5-8d14-aea1969442d8?channel-name=preview&runtime-version=exposdk:58.0.0`
+
+   ![QR code](assets/images/expo-go-qr.png)
 
 3. The first load takes 10–30 seconds. You don't need an Expo account.
 
@@ -70,7 +72,9 @@ Your cleanup photos are checked by an AI service (Google Gemini). **Please photo
    - **أندرويد:** افتح Expo Go ← **Scan QR code** ← امسح الرمز أدناه، أو اضغط على الرابط.
    - **آيفون:** افتح تطبيق **الكاميرا** العادي ← وجّهه نحو رمز QR ← اضغط على الإشعار. أو اضغط على الرابط.
 
-   **الرابط:** `LINK_GOES_HERE`
+   **الرابط:** `exp://u.expo.dev/8db3d24a-8f67-40b5-8d14-aea1969442d8?channel-name=preview&runtime-version=exposdk:58.0.0`
+
+   ![QR code](assets/images/expo-go-qr.png)
 
 3. التحميل الأول يستغرق من ١٠ إلى ٣٠ ثانية. لا تحتاج إلى حساب Expo.
 
