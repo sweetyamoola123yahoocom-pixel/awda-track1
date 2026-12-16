@@ -23,7 +23,7 @@ Thank you for testing! This is an early test version, so some things will be rou
 
    ![QR code](assets/images/expo-go-qr.png)
 
-3. The first load takes 10–30 seconds. **iPhone + Expo Go:** you need a free Expo account, signed in to Expo Go, and an invite to the team. Or just use the web link: https://sweetyamoola123yahoocom-pixel.github.io/awda-track1/
+3. The first load takes 10–30 seconds. **iPhone + Expo Go:** you need a free Expo account, signed in to Expo Go, and an invite to the team. Or just use the web link: https://sweetyamoola123yahoocom-pixel.github.io/dhafra-guardians-track1/
 
 ### 2. Create your guardian
 - Tap **Create account**. Use any email and a password of 6+ characters (no confirmation email), and choose a guardian name.
@@ -76,7 +76,7 @@ Your cleanup photos are checked by an AI service (Google Gemini). **Please photo
 
    ![QR code](assets/images/expo-go-qr.png)
 
-3. التحميل الأول يستغرق من ١٠ إلى ٣٠ ثانية. **آيفون مع Expo Go:** تحتاج حساب Expo مجانياً مسجّلاً في Expo Go ودعوة إلى الفريق. أو استخدم رابط الويب: https://sweetyamoola123yahoocom-pixel.github.io/awda-track1/
+3. التحميل الأول يستغرق من ١٠ إلى ٣٠ ثانية. **آيفون مع Expo Go:** تحتاج حساب Expo مجانياً مسجّلاً في Expo Go ودعوة إلى الفريق. أو استخدم رابط الويب: https://sweetyamoola123yahoocom-pixel.github.io/dhafra-guardians-track1/
 
 ### ٢. أنشئ حارسك
 - اضغط **حساب جديد**. استخدم أي بريد إلكتروني وكلمة مرور من ٦ أحرف أو أكثر (لا توجد رسالة تأكيد)، واختر اسماً للحارس.

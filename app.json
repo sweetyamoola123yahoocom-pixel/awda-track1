@@ -40,7 +40,7 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true,
-      "baseUrl": "/awda-track1"
+      "baseUrl": "/dhafra-guardians-track1"
     },
     "extra": {
       "router": {
