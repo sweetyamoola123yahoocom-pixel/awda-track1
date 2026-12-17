@@ -12,6 +12,15 @@
       "infoPlist": {}
     },
     "android": {
+      "package": "com.hadouken.dhafraguardians",
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION"
+      ],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#E9CF9E",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -35,7 +44,20 @@
         }
       ],
       "expo-sqlite",
-      "expo-localization"
+      "expo-localization",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Dhafra Guardians uses the camera to photograph litter and cleanups.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Dhafra Guardians uses your location to show nearby zones on the map."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
