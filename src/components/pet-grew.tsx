@@ -11,6 +11,7 @@ import Animated, {
   withSequence,
   withSpring,
   withTiming,
+  type SharedValue,
 } from 'react-native-reanimated';
 import Svg, { Circle, G, Path } from 'react-native-svg';
 
@@ -31,7 +32,15 @@ type Props = {
 
 const GROW_MS = 1400;
 
-/** "Your fox grew!": the old sprite pulses, flashes white, and the bigger one springs out. */
+// Sparkle burst: chunky square "pixels" flying out from the pet.
+const SPARKS = Array.from({ length: 18 }, (_, i) => ({
+  angle: (i / 18) * Math.PI * 2 + (i % 2) * 0.18,
+  dist: 105 + (i % 3) * 25,
+  size: i % 3 === 0 ? 14 : 9,
+  color: [colors.gold, colors.goldGlow, colors.paper][i % 3],
+}));
+
+/** "Your fox grew!": the old sprite pulses, flashes white, a golden glow and sparkles burst, and the bigger one springs out. */
 export function PetGrew({ species, from, to, onClose }: Props) {
   const { t, lang } = useI18n();
   const animal = animalById(species);
@@ -42,6 +51,7 @@ export function PetGrew({ species, from, to, onClose }: Props) {
   const flash = useSharedValue(0);
   const spin = useSharedValue(0);
   const burst = useSharedValue(0);
+  const spark = useSharedValue(0);
 
   useEffect(() => {
     pulse.value = withRepeat(withSequence(withTiming(1.12, { duration: 140 }), withTiming(0.94, { duration: 140 })), 5, true);
@@ -52,6 +62,7 @@ export function PetGrew({ species, from, to, onClose }: Props) {
       flash.value = withSequence(withTiming(1, { duration: 120 }), withTiming(0, { duration: 420 }));
       spin.value = withRepeat(withTiming(1, { duration: 12000, easing: Easing.linear }), -1);
       burst.value = withSpring(1, { damping: 10, stiffness: 120 });
+      spark.value = withTiming(1, { duration: 1100, easing: Easing.out(Easing.cubic) });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       setGrown(true);
     }, GROW_MS);
@@ -59,10 +70,14 @@ export function PetGrew({ species, from, to, onClose }: Props) {
       ticks.forEach(clearTimeout);
       clearTimeout(grow);
     };
-  }, [pulse, flash, spin, burst]);
+  }, [pulse, flash, spin, burst, spark]);
 
   const pulseStyle = useAnimatedStyle(() => ({ transform: [{ scale: pulse.value }] }));
   const flashStyle = useAnimatedStyle(() => ({ opacity: flash.value }));
+  const glowStyle = useAnimatedStyle(() => ({
+    opacity: spark.value === 0 ? 0 : 0.9 * (1 - spark.value),
+    transform: [{ scale: 0.4 + spark.value * 1.3 }],
+  }));
   const raysStyle = useAnimatedStyle(() => ({
     opacity: burst.value,
     transform: [{ rotate: `${spin.value * 360}deg` }, { scale: 0.3 + burst.value * 0.7 }],
@@ -75,6 +90,7 @@ export function PetGrew({ species, from, to, onClose }: Props) {
           <Animated.View style={[styles.layer, raysStyle]} pointerEvents="none">
             <Rays />
           </Animated.View>
+          <Animated.View style={[styles.glow, glowStyle]} pointerEvents="none" />
           {!grown ? (
             <Animated.View style={pulseStyle}>
               <PetSprite species={species} stage={from} size={200} />
@@ -84,6 +100,9 @@ export function PetGrew({ species, from, to, onClose }: Props) {
               <PetSprite species={species} stage={to} size={220} />
             </Animated.View>
           )}
+          {SPARKS.map((sp, i) => (
+            <Spark key={i} {...sp} progress={spark} />
+          ))}
           <Animated.View style={[styles.flash, flashStyle]} pointerEvents="none" />
         </View>
 
@@ -106,6 +125,38 @@ export function PetGrew({ species, from, to, onClose }: Props) {
         )}
       </View>
     </Modal>
+  );
+}
+
+function Spark({
+  angle,
+  dist,
+  size,
+  color,
+  progress,
+}: {
+  angle: number;
+  dist: number;
+  size: number;
+  color: string;
+  progress: SharedValue<number>;
+}) {
+  const style = useAnimatedStyle(() => {
+    const p = progress.value;
+    return {
+      opacity: p === 0 ? 0 : p < 0.6 ? 1 : (1 - p) / 0.4,
+      transform: [
+        { translateX: Math.cos(angle) * dist * p },
+        { translateY: Math.sin(angle) * dist * p + 30 * p * p }, // a little gravity
+        { rotate: `${p * 180}deg` },
+      ],
+    };
+  });
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[styles.spark, { width: size, height: size, marginLeft: -size / 2, marginTop: -size / 2, backgroundColor: color }, style]}
+    />
   );
 }
 
@@ -134,6 +185,8 @@ const styles = StyleSheet.create({
   },
   stage: { width: 320, height: 320, alignItems: 'center', justifyContent: 'center' },
   layer: { position: 'absolute' },
+  glow: { position: 'absolute', width: 240, height: 240, borderRadius: 120, backgroundColor: colors.goldGlow },
+  spark: { position: 'absolute', left: '50%', top: '50%' },
   flash: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.paper, borderRadius: 160 },
   text: { alignItems: 'center', gap: space.md },
   stageChip: { backgroundColor: colors.goldGlow, borderRadius: radius.pill, paddingHorizontal: space.lg, paddingVertical: 4 },

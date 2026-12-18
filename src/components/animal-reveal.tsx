@@ -183,11 +183,17 @@ export function AnimalReveal({ species, rarity, bonusLabel, pet, onCollection, o
 
 function XpChip({ pet }: { pet: PetXp }) {
   const { t, lang } = useI18n();
+  // Happy hop once the chip has popped in.
+  const [hop, setHop] = useState(0);
+  useEffect(() => {
+    const id = setTimeout(() => setHop(1), 750);
+    return () => clearTimeout(id);
+  }, []);
   const animal = animalById(pet.species);
   const name = animal ? (lang === 'ar' ? animal.name_ar : animal.name_en) : pet.species;
   return (
     <Animated.View entering={ZoomIn.delay(350).springify().damping(10)} style={styles.xp}>
-      <PetSprite species={pet.species} stage={pet.stage} size={44} />
+      <PetSprite species={pet.species} stage={pet.stage} size={56} hop={hop} />
       <View>
         <AppText variant="heading" color={colors.goldDeep}>
           {t('xpGained', { xp: pet.xp_gained })}

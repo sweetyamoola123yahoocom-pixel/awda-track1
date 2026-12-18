@@ -66,6 +66,7 @@ export function CollectionScreen() {
   const [failed, setFailed] = useState(false);
   const [grew, setGrew] = useState<PetXp | null>(null);
   const [busy, setBusy] = useState(false);
+  const [hop, setHop] = useState(0);
   // ⚠️ TEST MODE — the +50 XP button exists only when test mode is on here AND on the server.
   const testModeOn = useTestMode();
   const [serverTestMode, setServerTestMode] = useState(false);
@@ -107,6 +108,7 @@ export function CollectionScreen() {
     if (busy) return;
     setBusy(true);
     const result = await addTestXp();
+    if (result) setHop((h) => h + 1);
     if (result?.grew) setGrew(result);
     await loadStats().then(setStats).catch(() => {});
     setBusy(false);
@@ -155,7 +157,7 @@ export function CollectionScreen() {
           </View>
 
           {equippedPet && (
-            <EquippedCard pet={equippedPet} showTestButton={testAllowed} busy={busy} onTestXp={onTestXp} />
+            <EquippedCard pet={equippedPet} hop={hop} showTestButton={testAllowed} busy={busy} onTestXp={onTestXp} />
           )}
 
           {stats.rescued === 0 && (
@@ -208,11 +210,13 @@ function XpBar({ pet, height = 8 }: { pet: Pet; height?: number }) {
 
 function EquippedCard({
   pet,
+  hop,
   showTestButton,
   busy,
   onTestXp,
 }: {
   pet: Pet;
+  hop: number;
   showTestButton: boolean;
   busy: boolean;
   onTestXp: () => void;
@@ -225,7 +229,7 @@ function EquippedCard({
     <View style={styles.equippedCard}>
       <View style={styles.equippedRow}>
         <View style={styles.equippedArt}>
-          <PetSprite species={pet.species} stage={stage} size={112} />
+          <PetSprite species={pet.species} stage={stage} size={112} hop={hop} />
         </View>
         <View style={styles.flex}>
           <AppText variant="label" color={colors.goldDeep}>

@@ -4,9 +4,10 @@
 import type { StringKey } from '@/i18n/strings';
 
 import type { SpeciesId } from './animals';
+import { PET_FRAMES, type PetStage } from './pet-sprites';
 import { supabase } from './supabase';
 
-export type PetStage = 'baby' | 'half' | 'adult';
+export type { PetStage };
 
 export type Pet = { species: SpeciesId; xp: number; level: number; equipped: boolean };
 
@@ -40,51 +41,8 @@ export function levelProgress(pet: Pick<Pet, 'xp' | 'level'>): number | null {
   return pet.xp - (pet.level - 1) * XP_PER_LEVEL;
 }
 
-// Pixel-art sprites made by scripts/generate-pet-sprites.mjs.
-const SPRITES: Record<SpeciesId, Record<PetStage, number>> = {
-  arabian_oryx: {
-    baby: require('@/assets/pets/arabian_oryx-baby.png'),
-    half: require('@/assets/pets/arabian_oryx-half.png'),
-    adult: require('@/assets/pets/arabian_oryx-adult.png'),
-  },
-  houbara_bustard: {
-    baby: require('@/assets/pets/houbara_bustard-baby.png'),
-    half: require('@/assets/pets/houbara_bustard-half.png'),
-    adult: require('@/assets/pets/houbara_bustard-adult.png'),
-  },
-  sand_gazelle: {
-    baby: require('@/assets/pets/sand_gazelle-baby.png'),
-    half: require('@/assets/pets/sand_gazelle-half.png'),
-    adult: require('@/assets/pets/sand_gazelle-adult.png'),
-  },
-  arabian_red_fox: {
-    baby: require('@/assets/pets/arabian_red_fox-baby.png'),
-    half: require('@/assets/pets/arabian_red_fox-half.png'),
-    adult: require('@/assets/pets/arabian_red_fox-adult.png'),
-  },
-  dhub_lizard: {
-    baby: require('@/assets/pets/dhub_lizard-baby.png'),
-    half: require('@/assets/pets/dhub_lizard-half.png'),
-    adult: require('@/assets/pets/dhub_lizard-adult.png'),
-  },
-  green_sea_turtle: {
-    baby: require('@/assets/pets/green_sea_turtle-baby.png'),
-    half: require('@/assets/pets/green_sea_turtle-half.png'),
-    adult: require('@/assets/pets/green_sea_turtle-adult.png'),
-  },
-  greater_flamingo: {
-    baby: require('@/assets/pets/greater_flamingo-baby.png'),
-    half: require('@/assets/pets/greater_flamingo-half.png'),
-    adult: require('@/assets/pets/greater_flamingo-adult.png'),
-  },
-  ghost_crab: {
-    baby: require('@/assets/pets/ghost_crab-baby.png'),
-    half: require('@/assets/pets/ghost_crab-half.png'),
-    adult: require('@/assets/pets/ghost_crab-adult.png'),
-  },
-};
-
-export const petSprite = (species: SpeciesId, stage: PetStage) => SPRITES[species][stage];
+/** The 4 idle-animation frames of a pet (made by scripts/generate-pet-sprites.mjs). */
+export const petFrames = (species: SpeciesId, stage: PetStage) => PET_FRAMES[species][stage];
 
 export async function loadPets(): Promise<Pet[]> {
   const { data, error } = await supabase.from('pets').select('species, xp, level, equipped');
