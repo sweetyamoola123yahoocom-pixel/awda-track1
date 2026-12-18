@@ -84,20 +84,47 @@ function desert() {
   return t;
 }
 
-/** Two-tone grass with soft, blobby lighter patches (no dot pattern). */
+/** Calm lawn for small parks: two close greens, tiny scattered tufts, no blobs or swirls. */
 function grass() {
-  const t = new Tile(48, 48, '#8DB15A');
+  const t = new Tile(64, 64, '#8EB25B');
   const r = rng(4);
-  // a few big soft blobs of lighter grass, made of overlapping discs
-  for (let i = 0; i < 9; i++) {
-    const cx = Math.floor(r() * 48), cy = Math.floor(r() * 48);
-    for (let k = 0; k < 4; k++) t.disc(cx + Math.floor(r() * 7) - 3, cy + Math.floor(r() * 5) - 2, 2 + Math.floor(r() * 2), '#9CBE66');
+  for (let i = 0; i < 70; i++) {
+    const x = Math.floor(r() * 64), y = Math.floor(r() * 64);
+    if (r() < 0.6) {
+      t.set(x, y, '#97BA63');
+      t.set(x + 1, y, '#97BA63');
+    } else {
+      t.set(x, y, '#86A954');
+      t.set(x, y - 1, '#86A954');
+    }
   }
-  // a handful of short darker blade strokes for texture
-  for (let i = 0; i < 14; i++) {
-    const x = Math.floor(r() * 48), y = Math.floor(r() * 48);
-    t.set(x, y, '#7FA250');
-    t.set(x + 1, y - 1, '#7FA250');
+  return t;
+}
+
+/** Ground of big parks between the lawns: pale, fine sand (no shrubs). */
+function parkSand() {
+  const t = new Tile(32, 32, '#EAD4A4');
+  t.noise(rng(21), ['#E2CA97', '#F1DEB5'], 0.12);
+  return t;
+}
+
+/** Farm ground: plain sand with faint irrigation lines; the palm rows stand on it. */
+function farmSand() {
+  const t = new Tile(32, 32, '#E2C690');
+  t.noise(rng(31), ['#D9BC84', '#EBD3A4'], 0.12);
+  for (let x = 0; x < 32; x++) if (x % 5 !== 0) t.set(x, 15, '#D3B57C');
+  return t;
+}
+
+/** Coastal mud and wet sand under the mangroves. */
+function mud() {
+  const r = rng(41);
+  const t = new Tile(32, 32, '#CDB88C');
+  t.noise(r, ['#C2AC7F', '#D6C399'], 0.18);
+  for (let i = 0; i < 6; i++) {
+    const x = Math.floor(r() * 32), y = Math.floor(r() * 32);
+    t.rect(x, y, 3, 1, '#A99670'); // wet streak
+    if (i % 2 === 0) t.set(x + 1, y, '#8FB7B3'); // glint of water
   }
   return t;
 }
@@ -291,6 +318,29 @@ function fountain() {
   return s.outline();
 }
 
+function mangrove() {
+  const s = new Sprite(14, 10);
+  for (const x of [3, 6, 8, 11]) { s.set(x, 9, '#5A4630'); s.set(x, 8, '#6B5236'); } // prop roots
+  s.disc(4, 4, 3, '#2F5A2C');
+  s.disc(9, 4, 3, '#2F5A2C');
+  s.disc(7, 3, 3, '#3B6B34');
+  s.set(6, 1, '#4E8442');
+  s.set(9, 2, '#4E8442');
+  return s.outline();
+}
+
+function shrub() {
+  const s = new Sprite(9, 5);
+  s.rect(2, 2, 5, 2, '#8E8B4E');
+  s.set(1, 3, '#7E7B43');
+  s.set(7, 3, '#7E7B43');
+  s.set(3, 1, '#A3A05C');
+  s.set(5, 1, '#A3A05C');
+  s.set(4, 0, '#B0AD68');
+  s.rect(3, 4, 3, 1, '#6E5A3C');
+  return s.outline('#5C4A33');
+}
+
 /** Upright park decorations, with how often each one is picked when scattering. */
 export const PARK_SPRITES = [
   { id: 'sp-tree', weight: 24 },
@@ -305,6 +355,9 @@ export const PARK_SPRITES = [
 export function makeTextures() {
   return {
     sand: sand(),
+    'park-sand': parkSand(),
+    'farm-sand': farmSand(),
+    mud: mud(),
     desert: desert(),
     grass: grass(),
     paving: paving(),
@@ -324,5 +377,7 @@ export function makeTextures() {
     'sp-lamp': lampPost(),
     'sp-flowers': flowerbed(),
     'sp-fountain': fountain(),
+    'sp-mangrove': mangrove(),
+    'sp-shrub': shrub(),
   };
 }

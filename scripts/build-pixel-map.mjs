@@ -91,27 +91,31 @@ function demoCity(map) {
   var id = 1;
   for (var i = -4; i <= 4; i++) for (var j = -5; j <= 5; j++) {
     if ((i + j) % 3 === 0) continue;
-    var hgt = 8 + ((i * 7 + j * 13 + 40) % 9) * 6 + (i === 1 && j === 1 ? 70 : 0);
+    var hgt = 8 + ((((i * 7 + j * 13) % 9) + 9) % 9) * 6 + (i === 1 && j === 1 ? 70 : 0);
     F.push({ type: 'Feature', id: id++, properties: { _layer: 'building', render_height: hgt, render_min_height: 0 }, geometry: { type: 'Polygon', coordinates: box(i * 60 + 8, j * 60 + 8, 40, 38) } });
   }
-  F.push({ type: 'Feature', properties: { _layer: 'park', class: 'park' }, geometry: { type: 'Polygon', coordinates: box(-300, -360, 180, 120) } });
-  F.push({ type: 'Feature', properties: { _layer: 'water', class: 'ocean' }, geometry: { type: 'Polygon', coordinates: box(280, -400, 400, 900) } });
+  F.push({ type: 'Feature', id: 78, properties: { _layer: 'park', class: 'park' }, geometry: { type: 'Polygon', coordinates: box(-300, -360, 110, 100) } });
+  F.push({ type: 'Feature', id: 79, properties: { _layer: 'landuse', class: 'pitch' }, geometry: { type: 'Polygon', coordinates: box(-170, -350, 60, 40) } });
+  F.push({ type: 'Feature', properties: { _layer: 'water', class: 'ocean' }, geometry: { type: 'Polygon', coordinates: box(360, -400, 400, 900) } });
   for (var r = -5; r <= 5; r++) {
     F.push({ type: 'Feature', properties: { _layer: 'transportation', class: r % 3 ? 'minor' : 'primary' }, geometry: { type: 'LineString', coordinates: [[c[0] - 0.003, c[1] + r * 0.0006 + 0.00002], [c[0] + 0.0028, c[1] + r * 0.0006 + 0.00002]] } });
     F.push({ type: 'Feature', properties: { _layer: 'transportation', class: 'minor' }, geometry: { type: 'LineString', coordinates: [[c[0] + r * 0.0006 + 0.00002, c[1] - 0.004], [c[0] + r * 0.0006 + 0.00002, c[1] + 0.004]] } });
   }
   F.push({ type: 'Feature', id: 77, properties: { _layer: 'park', class: 'park' }, geometry: { type: 'Polygon', coordinates: box(-260, -200, 230, 170) } });
   F.push({ type: 'Feature', properties: { _layer: 'transportation', class: 'path' }, geometry: { type: 'LineString', coordinates: box(-240, -180, 190, 130)[0] } });
-  F.push({ type: 'Feature', properties: { _layer: 'landcover', class: 'scrub' }, geometry: { type: 'Polygon', coordinates: box(-700, -700, 380, 1400) } });
-  window.DG_TEST_PARKS = function () { return map.querySourceFeatures('demo', { filter: ['==', ['get', '_layer'], 'park'] }); };
+  F.push({ type: 'Feature', id: 80, properties: { _layer: 'landcover', class: 'farmland', subclass: 'orchard' }, geometry: { type: 'Polygon', coordinates: box(-700, -700, 380, 480) } });
+  F.push({ type: 'Feature', id: 81, properties: { _layer: 'landcover', class: 'wood', subclass: 'forest' }, geometry: { type: 'Polygon', coordinates: box(-700, -200, 380, 900) } });
+  F.push({ type: 'Feature', id: 82, properties: { _layer: 'landcover', class: 'wetland', subclass: 'wetland' }, geometry: { type: 'Polygon', coordinates: box(240, -400, 120, 900) } });
+  window.DG_TEST_QUERY = function (layer, filter) { return map.querySourceFeatures('demo', { filter: ['all', ['==', ['get', '_layer'], layer], filter] }); };
   map.addSource('demo', { type: 'geojson', data: { type: 'FeatureCollection', features: F } });
-  map.getStyle().layers.forEach(function (l) {
+  var all = map.getStyle().layers;
+  all.forEach(function (l, i) {
     if (l.source !== 'omt') return;
     var copy = JSON.parse(JSON.stringify(l));
     copy.id = l.id + '-demo'; copy.source = 'demo'; delete copy['source-layer'];
     var f = ['==', ['get', '_layer'], l['source-layer']];
     copy.filter = l.filter ? ['all', f, l.filter] : f;
-    map.addLayer(copy, 'park-sprites'); // keep sprites on top, like the real map
+    map.addLayer(copy, all[i + 1] && all[i + 1].id); // right after the real layer, same order as the app
   });
 }
 function runDemo() {

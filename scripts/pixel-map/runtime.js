@@ -46,15 +46,28 @@
     return ['interpolate', ['exponential', 1.6], ['zoom'], 12, a, 18, b];
   }
 
-  // Only real parks are green: OpenMapTiles' "park" layer plus these landuse classes.
-  var PARK_LANDUSE = ['park', 'garden', 'playground', 'pitch', 'recreation_ground'];
-  var parkLanduse = ['match', ['get', 'class'], PARK_LANDUSE, true, false];
+  // Land types decide the look (OpenMapTiles classes):
+  //  - city parks & gardens: pale park sand with lawns, tree clusters, hedge edge
+  //  - farms / orchards / plantations: sand with neat rows of date palms
+  //  - wetland (mangroves): mud with clusters of mangrove bushes
+  //  - wood, scrub, other grass: open desert with scattered ghaf trees and shrubs
+  // Nature reserves and protected areas get no fill of their own: their land type shows.
+  var sub = ['coalesce', ['get', 'subclass'], ''];
+  var LC = {
+    park: ['all', ['==', ['get', 'class'], 'grass'], ['match', sub, ['park', 'garden', 'village_green', 'recreation_ground'], true, false]],
+    farm: ['any', ['==', ['get', 'class'], 'farmland'], ['match', sub, ['orchard', 'plantation', 'vineyard', 'farmland', 'farm'], true, false]],
+    wet: ['==', ['get', 'class'], 'wetland'],
+  };
+  LC.nature = ['all', ['match', ['get', 'class'], ['wood', 'grass'], true, false], ['!', LC.park], ['!', LC.farm]];
+  LC.desert = ['all', ['!', LC.park], ['!', LC.farm], ['!', LC.wet]];
+  var PARK_CLASS = ['==', ['get', 'class'], 'park'];
+  var PARK_LANDUSE = ['match', ['get', 'class'], ['park', 'garden', 'recreation_ground', 'playground', 'pitch'], true, false];
 
   // Building style per building: mostly sand / beige / white / terracotta (BUILDINGS[0..3]);
   // teal glass (BUILDINGS[4]) only for about a third of the towers over 60 m.
   var GLASS = BUILDINGS.length - 1;
   var idNum = ['to-number', ['id'], 0];
-  var h0 = ['coalesce', ['get', 'render_height'], 6];
+  var h0 = ['max', ['coalesce', ['get', 'render_height'], 6], 3]; // never flat
   var variant = [
     'case',
     ['all', ['>', h0, 60], ['==', ['%', idNum, 3], 0]], GLASS,
@@ -77,25 +90,33 @@
     sources: {
       omt: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' },
       deco: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+      lawns: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
     },
     light: { anchor: 'viewport', color: '#FFF3DD', intensity: 0.38, position: [1.3, 210, 35] },
     layers: [
       { id: 'ground', type: 'background', paint: { 'background-pattern': 'sand' } },
+      { id: 'lc-desert', type: 'fill', source: 'omt', 'source-layer': 'landcover', filter: LC.desert, paint: { 'fill-pattern': 'desert' } },
+      { id: 'lc-farm', type: 'fill', source: 'omt', 'source-layer': 'landcover', filter: LC.farm, paint: { 'fill-pattern': 'farm-sand' } },
+      { id: 'lc-wet', type: 'fill', source: 'omt', 'source-layer': 'landcover', filter: LC.wet, paint: { 'fill-pattern': 'mud' } },
+      { id: 'lc-park', type: 'fill', source: 'omt', 'source-layer': 'landcover', filter: LC.park, paint: { 'fill-pattern': 'park-sand' } },
+      { id: 'park-landuse', type: 'fill', source: 'omt', 'source-layer': 'landuse', filter: PARK_LANDUSE, paint: { 'fill-pattern': 'park-sand' } },
+      { id: 'parks', type: 'fill', source: 'omt', 'source-layer': 'park', filter: PARK_CLASS, paint: { 'fill-pattern': 'park-sand' } },
+      // Lawns: whole small parks, and patches under tree clusters in big ones (made below).
+      { id: 'lawns', type: 'fill', source: 'lawns', paint: { 'fill-pattern': 'grass' } },
       {
-        // Desert scrub, grass, sand, farmland outside parks: sand with a few dry shrubs.
-        id: 'desert',
-        type: 'fill',
+        id: 'lc-park-hedges',
+        type: 'line',
         source: 'omt',
         'source-layer': 'landcover',
-        paint: { 'fill-pattern': 'desert' },
+        filter: LC.park,
+        paint: { 'line-pattern': 'hedge', 'line-width': ['interpolate', ['linear'], ['zoom'], 14, 1.5, 18, 7] },
       },
-      { id: 'park-landuse', type: 'fill', source: 'omt', 'source-layer': 'landuse', filter: parkLanduse, paint: { 'fill-pattern': 'grass' } },
-      { id: 'parks', type: 'fill', source: 'omt', 'source-layer': 'park', paint: { 'fill-pattern': 'grass' } },
       {
         id: 'park-hedges',
         type: 'line',
         source: 'omt',
         'source-layer': 'park',
+        filter: PARK_CLASS,
         paint: { 'line-pattern': 'hedge', 'line-width': ['interpolate', ['linear'], ['zoom'], 14, 1.5, 18, 7] },
       },
       {
@@ -103,7 +124,7 @@
         type: 'line',
         source: 'omt',
         'source-layer': 'landuse',
-        filter: parkLanduse,
+        filter: PARK_LANDUSE,
         paint: { 'line-pattern': 'hedge', 'line-width': ['interpolate', ['linear'], ['zoom'], 14, 1.5, 18, 7] },
       },
       { id: 'water', type: 'fill', source: 'omt', 'source-layer': 'water', paint: { 'fill-pattern': 'water' } },
@@ -257,10 +278,11 @@
     });
     map.on('load', function () {
       post({ type: 'ready', pixelRatio: RATIO });
-      scatterParks();
-      setInterval(scatterParks, 1500); // re-check now and then as new park tiles arrive
+      scatter();
+      setInterval(scatter, 1500); // re-check now and then as new tiles arrive
     });
-    map.on('idle', scatterParks);
+    map.on('idle', scatter);
+    map.on('moveend', keepTilted);
     map.on('error', function (e) {
       post({ type: 'error', message: String(e && e.error && e.error.message) });
     });
@@ -277,35 +299,39 @@
     window.DG_PENDING = null;
   }
 
-  // ───────────────────────── park sprites, scattered inside park shapes ─────────────────────────
-  // A fixed world grid (about CELL_M metres) is laid over each park. Every cell decides from its
-  // own coordinates and the park's id whether it holds a sprite and which one, so sprites never
-  // jump around when the map moves or tiles reload. Hard caps keep it smooth.
+  // ───────────────────────── land sprites, scattered by land type ─────────────────────────
+  // Every spot is decided by a fixed world grid (cell coordinates + the area's id), so sprites
+  // never jump when the map moves or tiles reload. Each land type has its own budget, and only
+  // the sprites nearest the map centre are kept, so it stays smooth.
   var SPRITES = window.DG_SPRITES || [];
-  var SPRITE_WEIGHT = SPRITES.reduce(function (a, s) {
-    return a + s.weight;
-  }, 0);
-  var CELL_M = 11;
-  var PLACE_CHANCE = 0.28; // share of grid cells that hold a sprite
-  var MAX_SPRITES = 320; // the nearest ones to the map centre are kept
-  var RANGE_M = 1400; // only parks this close to the map centre
+  var SMALL_PARK_M2 = 15000; // up to this size a park is one whole lawn
   var FOUNTAIN_M2 = 6000; // parks bigger than this get a fountain in the middle
+  var MAX_SPRITES = 440;
+  var BUDGET = { park: 200, farm: 200, wet: 110, nature: 70 };
+  var RANGE = { park: 1000, farm: 650, wet: 650, nature: 650 }; // metres from the map centre
+  var TREES = [['sp-tree', 34], ['sp-palm', 28], ['sp-ghaf', 14], ['sp-bush', 24]];
+  var FURNITURE = [['sp-bench', 40], ['sp-lamp', 35], ['sp-flowers', 25]];
   var lastScatter = '';
 
   function hash3(a, b, c) {
-    var h = (Math.imul(a, 374761393) + Math.imul(b, 668265263) + Math.imul(c, 1274126177)) | 0;
+    var h = (Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263) + Math.imul(c | 0, 1274126177)) | 0;
     h = Math.imul(h ^ (h >>> 13), 1103515245);
     h ^= h >>> 16;
     return (h >>> 0) / 4294967296;
   }
-  function pickSprite(r) {
-    var t = r * SPRITE_WEIGHT;
-    for (var i = 0; i < SPRITES.length; i++) {
-      t -= SPRITES[i].weight;
-      if (t < 0) return SPRITES[i].id;
+  function pick(list, r) {
+    var total = 0, i;
+    for (i = 0; i < list.length; i++) total += list[i][1];
+    var t = r * total;
+    for (i = 0; i < list.length; i++) {
+      t -= list[i][1];
+      if (t < 0) return list[i][0];
     }
-    return SPRITES[0].id;
+    return list[0][0];
   }
+  var PARK_MIX = SPRITES.map(function (sp) {
+    return [sp.id, sp.weight];
+  });
   function inside(pt, rings) {
     var hit = false;
     for (var r = 0; r < rings.length; r++) {
@@ -317,102 +343,261 @@
     }
     return hit;
   }
-  function polygonsOf(geom) {
-    if (geom.type === 'Polygon') return [geom.coordinates];
-    if (geom.type === 'MultiPolygon') return geom.coordinates;
-    return [];
+  function insideAny(pt, pieces) {
+    for (var i = 0; i < pieces.length; i++) {
+      var b = pieces[i].box;
+      if (pt[0] >= b[0] && pt[0] <= b[2] && pt[1] >= b[1] && pt[1] <= b[3] && inside(pt, pieces[i].rings)) return true;
+    }
+    return false;
   }
 
-  function scatterParks() {
+  function query(sourceLayer, filter) {
+    if (window.DG_TEST_QUERY) return window.DG_TEST_QUERY(sourceLayer, filter); // desktop test page only
+    return map.querySourceFeatures('omt', { sourceLayer: sourceLayer, filter: filter });
+  }
+
+  /**
+   * Real size of an area: sample a 16 x 16 grid over all its pieces. (Adding up piece sizes
+   * would count twice where tiles of two zoom levels both hold the same park.)
+   */
+  function areaOf(g, kx) {
+    var b = [Infinity, Infinity, -Infinity, -Infinity];
+    g.pieces.forEach(function (p) {
+      b = [Math.min(b[0], p.box[0]), Math.min(b[1], p.box[1]), Math.max(b[2], p.box[2]), Math.max(b[3], p.box[3])];
+    });
+    var hit = 0, N = 16;
+    for (var i = 0; i < N; i++) {
+      for (var j = 0; j < N; j++) {
+        if (insideAny([b[0] + ((i + 0.5) / N) * (b[2] - b[0]), b[1] + ((j + 0.5) / N) * (b[3] - b[1])], g.pieces)) hit++;
+      }
+    }
+    return (hit / (N * N)) * (b[2] - b[0]) * kx * (b[3] - b[1]) * 111320;
+  }
+
+  /** Join the pieces of one area (split across map tiles) by id. */
+  function groups(feats, kx) {
+    var out = {}, list = [];
+    feats.forEach(function (f, n) {
+      var key = typeof f.id === 'number' ? 'i' + f.id : 'n' + n;
+      var g = out[key];
+      if (!g) {
+        g = out[key] = { salt: typeof f.id === 'number' ? f.id % 1000003 : 0, pieces: [], area: 0, cls: f.properties.class };
+        list.push(g);
+      }
+      var polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.type === 'MultiPolygon' ? f.geometry.coordinates : [];
+      polys.forEach(function (rings) {
+        var outer = rings[0], box = [Infinity, Infinity, -Infinity, -Infinity], a = 0, sx = 0, sy = 0;
+        for (var i = 0; i < outer.length; i++) {
+          var x = outer[i][0], y = outer[i][1], nx = outer[(i + 1) % outer.length];
+          if (x < box[0]) box[0] = x;
+          if (y < box[1]) box[1] = y;
+          if (x > box[2]) box[2] = x;
+          if (y > box[3]) box[3] = y;
+          a += x * nx[1] - nx[0] * y;
+          sx += x;
+          sy += y;
+        }
+        a = Math.abs(a / 2) * kx * 111320;
+        g.area += a;
+        g.pieces.push({ rings: rings, box: box, area: a, mid: [sx / outer.length, sy / outer.length] });
+      });
+    });
+    return list;
+  }
+
+  function scatter() {
     if (!map || !map.getSource('deco') || map.getZoom() < 14) return;
     var c = map.getCenter();
-    var feats = window.DG_TEST_PARKS
-      ? window.DG_TEST_PARKS() // desktop test page only (no OpenFreeMap there)
-      : map
-          .querySourceFeatures('omt', { sourceLayer: 'park' })
-          .concat(map.querySourceFeatures('omt', { sourceLayer: 'landuse', filter: parkLanduse }));
-    var key = feats.length + ':' + Math.round(c.lng * 300) + ':' + Math.round(c.lat * 300);
+    var src = {
+      park: query('landcover', LC.park).concat(query('park', PARK_CLASS), query('landuse', PARK_LANDUSE)),
+      farm: query('landcover', LC.farm),
+      wet: query('landcover', LC.wet),
+      nature: query('landcover', LC.nature),
+    };
+    var count = src.park.length + src.farm.length + src.wet.length + src.nature.length;
+    var key = count + ':' + Math.round(c.lng * 300) + ':' + Math.round(c.lat * 300);
     if (key === lastScatter) return;
     lastScatter = key;
 
-    var latRef = Math.round(c.lat); // grid size fixed per degree of latitude: stable while moving
-    var dLat = CELL_M / 111320;
-    var dLng = CELL_M / (111320 * Math.max(Math.cos((latRef * Math.PI) / 180), 0.2));
     var kx = 111320 * Math.cos((c.lat * Math.PI) / 180);
-    var out = [];
+    var kGrid = 111320 * Math.max(Math.cos((Math.round(c.lat) * Math.PI) / 180), 0.2); // fixed per degree: stable grid
+    var lawns = [];
+    var cand = { park: [], farm: [], wet: [], nature: [] };
     var used = {};
-    var fountains = [];
-    var fountainKeys = {};
 
-    for (var f = 0; f < feats.length; f++) {
-      var parkId = typeof feats[f].id === 'number' ? feats[f].id % 100000 : 0;
-      var polys = polygonsOf(feats[f].geometry);
-      for (var p = 0; p < polys.length; p++) {
-        var rings = polys[p];
-        var outer = rings[0];
-        var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, area = 0, sx = 0, sy = 0;
-        for (var i = 0; i < outer.length; i++) {
-          var x = outer[i][0], y = outer[i][1];
-          if (x < minX) minX = x;
-          if (y < minY) minY = y;
-          if (x > maxX) maxX = x;
-          if (y > maxY) maxY = y;
-          sx += x;
-          sy += y;
-          var n = outer[(i + 1) % outer.length];
-          area += (x * n[1] - n[0] * y) * kx * 111320;
-        }
-        area = Math.abs(area / 2);
-        var mx = ((minX + maxX) / 2 - c.lng) * kx, my = ((minY + maxY) / 2 - c.lat) * 111320;
-        if (Math.sqrt(mx * mx + my * my) > RANGE_M) continue;
-
-        if (area > FOUNTAIN_M2) {
-          var cen = [sx / outer.length, sy / outer.length];
-          var fk = parkId ? 'id' + parkId : Math.round(cen[0] * 3000) + ',' + Math.round(cen[1] * 3000);
-          if (!fountainKeys[fk] && inside(cen, rings)) {
-            fountainKeys[fk] = 1;
-            fountains.push(cen);
-          }
-        }
-
-        // Only look at the part of the park within range of the map centre.
-        var rx = RANGE_M / kx, ry = RANGE_M / 111320;
-        var x0 = Math.max(minX, c.lng - rx), x1 = Math.min(maxX, c.lng + rx);
-        var y0 = Math.max(minY, c.lat - ry), y1 = Math.min(maxY, c.lat + ry);
-        for (var gx = Math.floor(x0 / dLng); gx <= Math.floor(x1 / dLng); gx++) {
-          for (var gy = Math.floor(y0 / dLat); gy <= Math.floor(y1 / dLat); gy++) {
-            var cell = gx + ',' + gy;
-            if (used[cell] || hash3(gx, gy, 1) > PLACE_CHANCE) continue;
-            var pt = [(gx + 0.15 + 0.7 * hash3(gx, gy, 7)) * dLng, (gy + 0.15 + 0.7 * hash3(gx, gy, 13)) * dLat];
-            if (!inside(pt, rings)) continue;
-            used[cell] = 1;
-            var ddx = (pt[0] - c.lng) * kx, ddy = (pt[1] - c.lat) * 111320;
-            out.push({
-              type: 'Feature',
-              d: ddx * ddx + ddy * ddy,
-              properties: { kind: pickSprite(hash3(gx, gy, 29 + (parkId % 7))) },
-              geometry: { type: 'Point', coordinates: pt },
-            });
-          }
-        }
+    function dist2(pt) {
+      var dx = (pt[0] - c.lng) * kx, dy = (pt[1] - c.lat) * 111320;
+      return dx * dx + dy * dy;
+    }
+    function add(type, pt, kind) {
+      cand[type].push({ d: dist2(pt), kind: kind, pt: pt });
+    }
+    /** Visit the cells (size wM x hM metres) of a world grid that fall in range and in the piece. */
+    function eachCell(piece, wM, hM, range, fn) {
+      var dLng = wM / kGrid, dLat = hM / 111320;
+      var rx = range / kx, ry = range / 111320, b = piece.box;
+      var x0 = Math.max(b[0], c.lng - rx), x1 = Math.min(b[2], c.lng + rx);
+      var y0 = Math.max(b[1], c.lat - ry), y1 = Math.min(b[3], c.lat + ry);
+      if (x0 > x1 || y0 > y1) return;
+      for (var gx = Math.floor(x0 / dLng); gx <= Math.floor(x1 / dLng); gx++) {
+        for (var gy = Math.floor(y0 / dLat); gy <= Math.floor(y1 / dLat); gy++) fn(gx, gy, dLng, dLat);
       }
     }
+    function blob(center, rM, salt) {
+      var ring = [];
+      for (var i = 0; i < 10; i++) {
+        var a = (i / 10) * Math.PI * 2, r = rM * (0.75 + 0.4 * hash3(salt, i, 5));
+        ring.push([center[0] + (Math.cos(a) * r) / kx, center[1] + (Math.sin(a) * r) / 111320]);
+      }
+      ring.push(ring[0]);
+      return ring;
+    }
 
-    // Keep only the nearest sprites, so it stays smooth.
+    // Parks
+    groups(src.park, kx).forEach(function (g) {
+      g.area = areaOf(g, kx);
+      var pitch = g.cls === 'pitch';
+      var small = pitch || g.area < SMALL_PARK_M2;
+      g.pieces.forEach(function (piece) {
+        if (small) lawns.push({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: piece.rings } });
+        if (pitch) return; // sports pitches stay clear
+        if (small) {
+          eachCell(piece, 11, 11, RANGE.park, function (gx, gy, dLng, dLat) {
+            if (used['p' + gx + ',' + gy] || hash3(gx, gy, 1) > 0.28) return;
+            var pt = [(gx + 0.15 + 0.7 * hash3(gx, gy, 7)) * dLng, (gy + 0.15 + 0.7 * hash3(gx, gy, 13)) * dLat];
+            if (!inside(pt, piece.rings)) return;
+            used['p' + gx + ',' + gy] = 1;
+            add('park', pt, pick(PARK_MIX, hash3(gx, gy, 29 + (g.salt % 7))));
+          });
+          return;
+        }
+        // Big park: lawn patches with a tree cluster on each, paths between, a few benches & lamps.
+        eachCell(piece, 34, 34, RANGE.park, function (gx, gy, dLng, dLat) {
+          if (used['c' + gx + ',' + gy] || hash3(gx, gy, g.salt + 3) > 0.5) return;
+          var center = [(gx + 0.25 + 0.5 * hash3(gx, gy, 41)) * dLng, (gy + 0.25 + 0.5 * hash3(gx, gy, 43)) * dLat];
+          var r = 11 + 7 * hash3(gx, gy, 47), ring = null;
+          for (var tries = 0; tries < 2 && !ring; tries++, r *= 0.65) {
+            var test = blob(center, r, gx * 31 + gy);
+            if (test.every(function (p) { return inside(p, piece.rings); })) ring = test;
+          }
+          if (!ring) return;
+          used['c' + gx + ',' + gy] = 1;
+          lawns.push({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } });
+          var step = 6 / 111320;
+          for (var ix = -3; ix <= 3; ix++) {
+            for (var iy = -3; iy <= 3; iy++) {
+              var pt = [center[0] + (ix * 6) / kx + (hash3(gx * 7 + ix, gy * 7 + iy, 51) - 0.5) * 3 / kx, center[1] + iy * step];
+              var dx = (pt[0] - center[0]) * kx, dy = (pt[1] - center[1]) * 111320;
+              if (dx * dx + dy * dy > r * r * 0.6 || hash3(gx * 7 + ix, gy * 7 + iy, 53) > 0.55) continue;
+              add('park', pt, pick(TREES, hash3(gx * 7 + ix, gy * 7 + iy, 57)));
+            }
+          }
+        });
+        eachCell(piece, 15, 15, RANGE.park, function (gx, gy, dLng, dLat) {
+          if (hash3(gx, gy, 61) > 0.07) return;
+          var pt = [(gx + 0.5) * dLng, (gy + 0.5) * dLat];
+          if (inside(pt, piece.rings)) add('park', pt, pick(FURNITURE, hash3(gx, gy, 67)));
+        });
+      });
+      if (!pitch && g.area > FOUNTAIN_M2) {
+        var big = g.pieces.reduce(function (a, b) {
+          return b.area > a.area ? b : a;
+        });
+        if (inside(big.mid, big.rings) && dist2(big.mid) < RANGE.park * RANGE.park) {
+          var fc = big.mid;
+          cand.park = cand.park.filter(function (s) {
+            var dx = (s.pt[0] - fc[0]) * kx, dy = (s.pt[1] - fc[1]) * 111320;
+            return dx * dx + dy * dy > 100;
+          });
+          cand.park.push({ d: 0, kind: 'sp-fountain', pt: fc }); // always kept
+          lawns.push({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [blob(fc, 8, 99)] } });
+        }
+      }
+    });
+
+    // Farms: neat rows of date palms (8 m apart in a row, rows 10 m apart). When there are more
+    // than the budget, keep every 2nd or 4th row and column instead of a crowded circle: still
+    // neat rows, and the kept palms are always a subset, so nothing moves.
+    var farmPts = [];
+    groups(src.farm, kx).forEach(function (g) {
+      g.pieces.forEach(function (piece) {
+        eachCell(piece, 8, 10, RANGE.farm, function (gx, gy, dLng, dLat) {
+          if (used['f' + gx + ',' + gy]) return;
+          var pt = [(gx + 0.5) * dLng, (gy + 0.5) * dLat];
+          if (!inside(pt, piece.rings)) return;
+          used['f' + gx + ',' + gy] = 1;
+          farmPts.push({ gx: gx, gy: gy, pt: pt });
+        });
+      });
+    });
+    var every = 1;
+    while (every < 8 && farmPts.length / (every * every) > BUDGET.farm * 1.6) every *= 2;
+    farmPts.forEach(function (f) {
+      if (f.gx % every === 0 && f.gy % every === 0) add('farm', f.pt, 'sp-palm');
+    });
+
+    // Wetland: clusters of mangrove bushes on the mud.
+    groups(src.wet, kx).forEach(function (g) {
+      g.pieces.forEach(function (piece) {
+        eachCell(piece, 28, 28, RANGE.wet, function (gx, gy, dLng, dLat) {
+          if (used['w' + gx + ',' + gy] || hash3(gx, gy, 71) > 0.6) return;
+          used['w' + gx + ',' + gy] = 1;
+          var center = [(gx + 0.25 + 0.5 * hash3(gx, gy, 73)) * dLng, (gy + 0.25 + 0.5 * hash3(gx, gy, 79)) * dLat];
+          var r = 6 + 5 * hash3(gx, gy, 83);
+          for (var ix = -2; ix <= 2; ix++) {
+            for (var iy = -2; iy <= 2; iy++) {
+              if (ix * ix + iy * iy > 5 || hash3(gx * 5 + ix, gy * 5 + iy, 89) > 0.7) continue;
+              var pt = [center[0] + (ix * r * 0.45) / kx, center[1] + (iy * r * 0.45) / 111320];
+              if (inside(pt, piece.rings)) add('wet', pt, 'sp-mangrove');
+            }
+          }
+        });
+      });
+    });
+
+    // Wood, scrub and other natural ground: open desert with scattered ghaf trees and shrubs.
+    groups(src.nature, kx).forEach(function (g) {
+      g.pieces.forEach(function (piece) {
+        eachCell(piece, 22, 22, RANGE.nature, function (gx, gy, dLng, dLat) {
+          if (used['n' + gx + ',' + gy] || hash3(gx, gy, 97) > 0.3) return;
+          var pt = [(gx + 0.15 + 0.7 * hash3(gx, gy, 101)) * dLng, (gy + 0.15 + 0.7 * hash3(gx, gy, 103)) * dLat];
+          if (!inside(pt, piece.rings)) return;
+          used['n' + gx + ',' + gy] = 1;
+          add('nature', pt, hash3(gx, gy, 107) < 0.35 ? 'sp-ghaf' : 'sp-shrub');
+        });
+      });
+    });
+
+    // Keep the nearest sprites of each kind, then the nearest overall.
+    var out = [];
+    Object.keys(cand).forEach(function (type) {
+      cand[type].sort(function (a, b) {
+        return a.d - b.d;
+      });
+      out = out.concat(cand[type].slice(0, BUDGET[type]));
+    });
     out.sort(function (a, b) {
       return a.d - b.d;
     });
-    out = out.slice(0, MAX_SPRITES);
-
-    // Fountains, with a little clear space around them.
-    fountains.forEach(function (fc) {
-      out = out.filter(function (s) {
-        var dx = (s.geometry.coordinates[0] - fc[0]) * kx, dy = (s.geometry.coordinates[1] - fc[1]) * 111320;
-        return dx * dx + dy * dy > 81;
-      });
-      out.push({ type: 'Feature', properties: { kind: 'sp-fountain' }, geometry: { type: 'Point', coordinates: fc } });
+    map.getSource('deco').setData({
+      type: 'FeatureCollection',
+      features: out.slice(0, MAX_SPRITES).map(function (s) {
+        return { type: 'Feature', properties: { kind: s.kind }, geometry: { type: 'Point', coordinates: s.pt } };
+      }),
     });
-    map.getSource('deco').setData({ type: 'FeatureCollection', features: out });
+    map.getSource('lawns').setData({ type: 'FeatureCollection', features: lawns });
+  }
+
+  // Keep buildings 3D: when zoomed in close, never look straight down (that makes buildings
+  // look like flat squares). Far out (overview) a flat view is fine.
+  var MIN_PITCH_ZOOM = 15;
+  var CLOSE_PITCH = 50;
+  function closePitch(zoom, pitch) {
+    return zoom >= MIN_PITCH_ZOOM ? Math.max(pitch || 0, CLOSE_PITCH) : pitch;
+  }
+  function keepTilted() {
+    if (map.isMoving()) return;
+    if (map.getZoom() >= MIN_PITCH_ZOOM && map.getPitch() < CLOSE_PITCH - 5) map.easeTo({ pitch: CLOSE_PITCH, duration: 450 });
   }
 
   // ───────────────────────── sharp zone outlines (SVG on top) ─────────────────────────
@@ -519,7 +704,7 @@
       map.easeTo({
         center: m.center,
         bearing: m.bearing,
-        pitch: m.pitch,
+        pitch: closePitch(m.zoom != null ? m.zoom : map.getZoom(), m.pitch != null ? m.pitch : map.getPitch()),
         zoom: m.zoom,
         padding: { top: m.padTop || 0, bottom: 0, left: 0, right: 0 },
         duration: m.duration,
@@ -533,7 +718,8 @@
         b.extend(p);
       });
       map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
-      map.fitBounds(b, { padding: m.padding, bearing: 0, pitch: 0, duration: 650, maxZoom: m.maxZoom || 16 });
+      var fit = map.cameraForBounds(b, { padding: m.padding, bearing: 0, maxZoom: m.maxZoom || 16 });
+      if (fit) map.easeTo({ center: fit.center, zoom: fit.zoom, bearing: 0, pitch: closePitch(fit.zoom, 0), duration: 650 });
     } else if (m.type === 'data') {
       setData(m);
     } else if (m.type === 'player') {
