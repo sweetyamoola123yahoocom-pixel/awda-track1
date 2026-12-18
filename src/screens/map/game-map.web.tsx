@@ -4,18 +4,18 @@ import 'leaflet/dist/leaflet.css';
 import './web-map.css';
 
 import L from 'leaflet';
-import { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Circle, MapContainer, Marker, TileLayer, useMapEvents } from 'react-leaflet';
 
 import { useI18n } from '@/i18n';
-import { isWalking, type CameraMode } from '@/lib/nav-camera';
-import { daysLeft } from '@/lib/zones';
+import { isWalking } from '@/lib/nav-camera';
+import { hotspotDistance, hotspotSub } from '@/lib/zones';
 import { colors } from '@/theme';
 
-import type { GameMapProps } from './game-map';
+import { pickLabels, type GameMapProps } from './game-map-types';
 import { FLAG_SVG, GUARDIAN_SVG } from './web-art';
 
-export type { GameMapHandle, GameMapProps } from './game-map';
+export type { GameMapHandle, GameMapProps } from './game-map-types';
 
 const FOLLOW_ZOOM = 16;
 
@@ -24,56 +24,37 @@ const esc = (s: string) =>
 
 
 export function GameMap({
-  ref,
   me,
   motion,
   zones,
   reports,
   selectedId,
+  targetId,
   onSelectZone,
   onSelectReport,
   onPressMap,
-  onModeChange,
+  onHeading,
 }: GameMapProps) {
   const { t, lang } = useI18n();
   const [map, setMap] = useState<L.Map | null>(null);
-  const [mode, setMode] = useState<CameraMode>('follow');
-  const modeRef = useRef(mode);
 
+  // Browsers have no compass here: the map is north-up, and locked on the player.
+  useEffect(() => onHeading(0), [onHeading]);
   useEffect(() => {
-    modeRef.current = mode;
-    onModeChange(mode);
-  }, [mode, onModeChange]);
+    if (map) map.setView([me.latitude, me.longitude], FOLLOW_ZOOM);
+  }, [map, me]);
 
-  // Follow mode: keep the player centred.
-  useEffect(() => {
-    if (map && mode === 'follow') map.setView([me.latitude, me.longitude], Math.max(map.getZoom(), FOLLOW_ZOOM));
-  }, [map, mode, me]);
-
-  useImperativeHandle(
-    ref,
-    () => ({
-      focusZone(z) {
-        setMode('free');
-        map?.fitBounds(L.latLng(z.lat, z.lng).toBounds(z.radius_m * 2.6), { animate: true });
-      },
-      recenter() {
-        setMode('follow');
-      },
-      toggleOverview(points) {
-        if (modeRef.current === 'overview') return setMode('follow');
-        setMode('overview');
-        if (map && points.length > 0) {
-          map.fitBounds(L.latLngBounds(points.map((p) => [p.latitude, p.longitude])), {
-            paddingTopLeft: [40, 120],
-            paddingBottomRight: [40, 200],
-            animate: true,
-          });
-        }
-      },
-    }),
-    [map],
-  );
+  // Labels only for nearby hotspots, never overlapping each other or the guardian.
+  const labelIds = useMemo(() => {
+    if (!map) return new Set<string>();
+    const size = map.getSize();
+    const items = zones.map((z) => {
+      const p = map.latLngToContainerPoint([z.lat, z.lng]);
+      return { id: z.id, x: p.x, y: p.y, dist: hotspotDistance(me, z), target: z.id === targetId };
+    });
+    const pp = map.latLngToContainerPoint([me.latitude, me.longitude]);
+    return pickLabels(items, { x: pp.x, y: pp.y }, { w: size.x, h: size.y });
+  }, [map, zones, me, targetId]);
 
   const playerIcon = useMemo(
     () =>
@@ -94,6 +75,12 @@ export function GameMap({
         center={[me.latitude, me.longitude]}
         zoom={FOLLOW_ZOOM}
         zoomControl={false}
+        dragging={false}
+        scrollWheelZoom={false}
+        doubleClickZoom={false}
+        touchZoom={false}
+        boxZoom={false}
+        keyboard={false}
         attributionControl
         style={{ width: '100%', height: '100%', background: colors.sand }}>
         <TileLayer
@@ -102,10 +89,10 @@ export function GameMap({
           maxZoom={19}
           className="dg-tiles"
         />
-        <MapEvents onDrag={() => setMode((m) => (m === 'follow' ? 'free' : m))} onClick={onPressMap} />
+        <MapEvents onClick={onPressMap} />
 
         {zones.map((z) => {
-          const selected = z.id === selectedId;
+          const selected = z.id === selectedId || z.id === targetId;
           return (
             <Circle
               key={`c-${z.id}`}
@@ -122,9 +109,8 @@ export function GameMap({
           );
         })}
 
-        {zones.map((z) => {
-          const d = daysLeft(z);
-          const sub = z.is_special ? t('bestOdds') : d === 0 || d === 1 ? t('lastDay') : t('daysLeft', { days: d ?? 0 });
+        {zones.filter((z) => labelIds.has(z.id)).map((z) => {
+          const sub = hotspotSub(z, t);
           const icon = L.divIcon({
             className: `dg-label ${z.is_special ? 'dg-label-special' : 'dg-label-personal'}`,
             html: `<b>${z.is_special ? '★ ' : ''}${esc(lang === 'ar' ? z.name_ar : z.name_en)}</b><span>${esc(sub)}</span>`,
@@ -155,7 +141,7 @@ export function GameMap({
   );
 }
 
-function MapEvents({ onDrag, onClick }: { onDrag: () => void; onClick: () => void }) {
-  useMapEvents({ dragstart: onDrag, click: onClick });
+function MapEvents({ onClick }: { onClick: () => void }) {
+  useMapEvents({ click: onClick });
   return null;
 }

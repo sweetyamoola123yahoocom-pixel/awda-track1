@@ -17,3 +17,19 @@ export function formatDistance(m: number, lang: 'en' | 'ar'): string {
   const km = m < 10000 ? (m / 1000).toFixed(1) : String(Math.round(m / 1000));
   return lang === 'ar' ? `${km} كم` : `${km} km`;
 }
+
+/** Always in km: "2.4 km" (or "182 km" when far). */
+export function formatKm(m: number, lang: 'en' | 'ar'): string {
+  const km = m < 100_000 ? (m / 1000).toFixed(1) : String(Math.round(m / 1000));
+  return lang === 'ar' ? `${km} كم` : `${km} km`;
+}
+
+/** Compass bearing from a to b in degrees (0 = north, 90 = east). */
+export function bearingDeg(a: LatLng, b: LatLng): number {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const y = Math.sin(toRad(b.longitude - a.longitude)) * Math.cos(toRad(b.latitude));
+  const x =
+    Math.cos(toRad(a.latitude)) * Math.sin(toRad(b.latitude)) -
+    Math.sin(toRad(a.latitude)) * Math.cos(toRad(b.latitude)) * Math.cos(toRad(b.longitude - a.longitude));
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}

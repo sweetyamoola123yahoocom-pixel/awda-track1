@@ -83,7 +83,7 @@
   }
   var height = h0;
   var base = ['coalesce', ['get', 'render_min_height'], 0];
-  var spriteSize = ['interpolate', ['exponential', 2], ['zoom'], 14, 0.3, 16.6, 1, 18.5, 3];
+  var spriteSize = ['interpolate', ['exponential', 2], ['zoom'], 14, 0.45, 15.2, 0.75, 16.6, 1, 18.5, 3];
 
   var style = {
     version: 8,
@@ -91,6 +91,8 @@
       omt: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' },
       deco: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       lawns: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+      hs: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+      'hs-c': { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
     },
     light: { anchor: 'viewport', color: '#FFF3DD', intensity: 0.38, position: [1.3, 210, 35] },
     layers: [
@@ -169,6 +171,35 @@
         layout: { 'line-cap': 'butt', 'line-join': 'miter' },
         paint: { 'line-pattern': 'paving', 'line-width': roadWidth(1) },
       },
+      // Hotspots on the ground: soft fill, glow bands inside the edge, chunky ring.
+      {
+        id: 'hs-fill',
+        type: 'fill',
+        source: 'hs',
+        filter: ['==', ['get', 'part'], 'fill'],
+        paint: { 'fill-color': ['case', ['get', 'special'], '#E8B931', '#2BA3A0'], 'fill-opacity': ['case', ['get', 'target'], 0.24, 0.14] },
+      },
+      {
+        id: 'hs-glow',
+        type: 'line',
+        source: 'hs',
+        filter: ['==', ['get', 'part'], 'glow'],
+        paint: {
+          'line-color': ['case', ['get', 'special'], '#F2C94C', '#3FC1BC'],
+          'line-width': 7,
+          'line-opacity': ['*', ['get', 'o'], ['case', ['get', 'target'], 1.5, 1]],
+        },
+      },
+      {
+        id: 'hs-ring',
+        type: 'line',
+        source: 'hs',
+        filter: ['==', ['get', 'part'], 'ring'],
+        paint: {
+          'line-color': ['case', ['get', 'special'], '#C99A1E', '#0F5257'],
+          'line-width': ['case', ['get', 'target'], 7, 4],
+        },
+      },
     ]
       // One wall layer per building style: MapLibre skips drawing a wall texture chosen per
       // building, but a fixed texture per layer works, so each layer takes its share of buildings.
@@ -222,6 +253,27 @@
             'icon-ignore-placement': true,
             'symbol-z-order': 'viewport-y',
           },
+        },
+        {
+          // A pixel totem standing in the middle of every hotspot (teal or gold), bobbing.
+          id: 'hs-totems',
+          type: 'symbol',
+          source: 'hs-c',
+          layout: {
+            'icon-image': ['case', ['get', 'special'], 'sp-totem-gold', 'sp-totem-teal'],
+            'icon-anchor': 'bottom',
+            'icon-size': [
+              'interpolate', ['exponential', 2], ['zoom'],
+              13, ['case', ['get', 'target'], 0.55, 0.45],
+              15.2, ['case', ['get', 'target'], 1.25, 1],
+              18, ['case', ['get', 'target'], 3.4, 2.8],
+            ],
+            'icon-pitch-alignment': 'viewport',
+            'icon-rotation-alignment': 'viewport',
+            'icon-allow-overlap': true,
+            'icon-ignore-placement': true,
+          },
+          paint: { 'icon-translate': [0, 0], 'icon-translate-anchor': 'viewport' },
         },
         // No text layers at all: no POIs, shops, transit, street names or labels.
       ]),
@@ -294,7 +346,16 @@
         if (e && e.originalEvent) post({ type: 'drag' });
       });
     });
-    map.on('render', drawZones);
+    map.on('render', placeLabels);
+    setInterval(animateHotspots, 90);
+    if (INIT.locked) {
+      // Locked camera: the player can't drag, zoom, rotate or tilt the map (taps still work).
+      ['dragPan', 'scrollZoom', 'boxZoom', 'dragRotate', 'keyboard', 'doubleClickZoom', 'touchZoomRotate', 'touchPitch'].forEach(
+        function (h) {
+          if (map[h]) map[h].disable();
+        },
+      );
+    }
     if (window.DG_PENDING) window.DG_PENDING.forEach(receive);
     window.DG_PENDING = null;
   }
@@ -600,42 +661,104 @@
     if (map.getZoom() >= MIN_PITCH_ZOOM && map.getPitch() < CLOSE_PITCH - 5) map.easeTo({ pitch: CLOSE_PITCH, duration: 450 });
   }
 
-  // ───────────────────────── sharp zone outlines (SVG on top) ─────────────────────────
-  var svg = document.getElementById('zones');
+  // ───────────────────────── hotspots, drawn inside the pixel map ─────────────────────────
+  // Ring + soft glow on the ground and a bobbing totem in the middle are map layers, so they get
+  // the same chunky pixels. Name labels stay sharp page elements, shown only when they fit.
   var zones = [];
   var selectedId = null;
+  var targetId = null;
+  var playerAt = null;
+  var rules = { nearM: 4000, box: { w: 168, h: 46 }, playerBox: { w: 80, h: 110 } };
+  var labels = {}; // zone id -> { el, marker }
+  var LABEL_LIFT = 56; // css px between the hotspot centre and the label's bottom (totem height)
 
-  function ring(z) {
+  function circleRing(z, r) {
     var pts = [];
     var kx = 111320 * Math.cos((z.lat * Math.PI) / 180);
-    for (var i = 0; i < 72; i++) {
+    for (var i = 0; i <= 72; i++) {
       var a = (i / 72) * Math.PI * 2;
-      pts.push([z.lng + (z.radius_m * Math.sin(a)) / kx, z.lat + (z.radius_m * Math.cos(a)) / 111320]);
+      pts.push([z.lng + (r * Math.sin(a)) / kx, z.lat + (r * Math.cos(a)) / 111320]);
     }
     return pts;
   }
 
-  function drawZones() {
-    if (!map) return;
-    var out = '';
-    for (var i = 0; i < zones.length; i++) {
-      var z = zones[i];
-      var d = '';
-      for (var k = 0; k < z.ring.length; k++) {
-        var p = map.project(z.ring[k]);
-        d += (k ? 'L' : 'M') + p.x.toFixed(1) + ' ' + p.y.toFixed(1);
-      }
-      var sel = z.id === selectedId;
-      var stroke = z.is_special ? '#E8B931' : '#0F5257';
-      var fill = z.is_special ? 'rgba(232,185,49,0.22)' : sel ? 'rgba(43,163,160,0.30)' : 'rgba(43,163,160,0.17)';
-      out += '<path d="' + d + 'Z" fill="' + fill + '" stroke="' + stroke + '" stroke-width="' + (sel ? 4 : 2.5) + '" stroke-linejoin="round"/>';
+  function hotspotGeo() {
+    var f = [], c = [];
+    zones.forEach(function (z) {
+      var props = { special: !!z.is_special, target: z.id === targetId };
+      f.push({ type: 'Feature', properties: Object.assign({ part: 'fill' }, props), geometry: { type: 'Polygon', coordinates: [circleRing(z, z.radius_m)] } });
+      // Glow: bands just inside the ring, fading inwards (dithered by the pixels).
+      [[10, 0.55], [22, 0.32], [36, 0.16]].forEach(function (g) {
+        if (z.radius_m - g[0] < 20) return;
+        f.push({
+          type: 'Feature',
+          properties: Object.assign({ part: 'glow', o: g[1] }, props),
+          geometry: { type: 'LineString', coordinates: circleRing(z, z.radius_m - g[0]) },
+        });
+      });
+      f.push({ type: 'Feature', properties: Object.assign({ part: 'ring' }, props), geometry: { type: 'LineString', coordinates: circleRing(z, z.radius_m) } });
+      c.push({ type: 'Feature', properties: props, geometry: { type: 'Point', coordinates: [z.lng, z.lat] } });
+    });
+    map.getSource('hs').setData({ type: 'FeatureCollection', features: f });
+    map.getSource('hs-c').setData({ type: 'FeatureCollection', features: c });
+  }
+
+  // Totems bob gently; the target's glow pulses brighter.
+  var pulseStart = Date.now();
+  function animateHotspots() {
+    if (!map || !map.getLayer('hs-totems') || zones.length === 0) return;
+    var t = (Date.now() - pulseStart) / 1000;
+    map.setPaintProperty('hs-totems', 'icon-translate', [0, -Math.round(2 + 2 * Math.sin(t * 2.4))]);
+    if (!targetId) return;
+    var p = 0.5 + 0.5 * Math.sin(t * 3.2);
+    map.setPaintProperty('hs-fill', 'fill-opacity', ['case', ['get', 'target'], 0.16 + 0.16 * p, 0.14]);
+    map.setPaintProperty('hs-glow', 'line-opacity', ['*', ['get', 'o'], ['case', ['get', 'target'], 1 + 0.8 * p, 1]]);
+  }
+
+  function distM(a, b) {
+    var kx = 111320 * Math.cos((a[1] * Math.PI) / 180);
+    var dx = (a[0] - b[0]) * kx, dy = (a[1] - b[1]) * 111320;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+
+  // Full label cards only for nearby hotspots: nearest first (target first of all), never
+  // overlapping each other or the guardian.
+  var lastLabels = 0;
+  function placeLabels() {
+    if (!map || Date.now() - lastLabels < 150) return;
+    lastLabels = Date.now();
+    var W = map.getContainer().clientWidth, H = map.getContainer().clientHeight;
+    var pp = playerAt ? map.project(playerAt) : null;
+    var guard = pp ? { x: pp.x - rules.playerBox.w / 2, y: pp.y - rules.playerBox.h, w: rules.playerBox.w, h: rules.playerBox.h } : null;
+    var items = zones
+      .map(function (z) {
+        var p = map.project([z.lng, z.lat]);
+        return { z: z, x: p.x, y: p.y - LABEL_LIFT - rules.box.h / 2, d: playerAt ? distM(playerAt, [z.lng, z.lat]) : 0, t: z.id === targetId };
+      })
+      .sort(function (a, b) {
+        return Number(b.t) - Number(a.t) || a.d - b.d;
+      });
+    var placed = [];
+    function hit(a, b) {
+      return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
     }
-    svg.innerHTML = out;
+    items.forEach(function (it) {
+      var box = { x: it.x - rules.box.w / 2, y: it.y - rules.box.h / 2, w: rules.box.w, h: rules.box.h };
+      var show =
+        (it.d <= rules.nearM || it.t) &&
+        box.x + box.w > 0 && box.y + box.h > 0 && box.x < W && box.y < H &&
+        !(guard && hit(box, guard)) &&
+        !placed.some(function (p) {
+          return hit(p, box);
+        });
+      if (show) placed.push(box);
+      var l = labels[it.z.id];
+      if (l) l.el.style.display = show ? '' : 'none';
+    });
   }
 
   // ───────────────────────── markers (sharp page elements) ─────────────────────────
   var markers = [];
-  var player = null;
 
   function esc(s) {
     return String(s).replace(/[&<>"']/g, function (c) {
@@ -651,21 +774,26 @@
   }
 
   function setData(m) {
-    zones = (m.zones || []).map(function (z) {
-      return Object.assign({}, z, { ring: ring(z) });
-    });
+    zones = m.zones || [];
     selectedId = m.selectedId || null;
+    targetId = m.targetId || null;
+    if (m.rules) rules = m.rules;
     markers.forEach(function (mk) {
       mk.remove();
     });
     markers = [];
-    (m.zones || []).forEach(function (z) {
+    labels = {};
+    zones.forEach(function (z) {
       var el = document.createElement('div');
-      el.className = 'dg-label ' + (z.is_special ? 'dg-label-special' : 'dg-label-personal');
+      el.className =
+        'dg-label ' + (z.is_special ? 'dg-label-special' : 'dg-label-personal') + (z.id === targetId ? ' dg-label-target' : '');
       el.dir = 'auto';
+      el.style.display = 'none';
       el.innerHTML = '<b>' + (z.is_special ? '★ ' : '') + esc(z.title) + '</b><span>' + esc(z.sub) + '</span>';
       tap(el, { type: 'zone', id: z.id });
-      markers.push(new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat([z.lng, z.lat]).addTo(map));
+      var mk = new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, -LABEL_LIFT] }).setLngLat([z.lng, z.lat]).addTo(map);
+      markers.push(mk);
+      labels[z.id] = { el: el, marker: mk };
     });
     (m.reports || []).forEach(function (r) {
       var el = document.createElement('div');
@@ -674,24 +802,13 @@
       tap(el, { type: 'report', id: r.id });
       markers.push(new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([r.lng, r.lat]).addTo(map));
     });
-    drawZones();
+    if (map.getSource('hs')) hotspotGeo();
+    lastLabels = 0;
+    placeLabels();
   }
 
   function setPlayer(m) {
-    if (!m.visible) {
-      if (player) player.remove();
-      player = null;
-      return;
-    }
-    if (!player) {
-      var el = document.createElement('div');
-      el.className = 'dg-player';
-      el.innerHTML = '<div class="dg-ring"></div><div class="dg-body">' + (INIT.guardianSvg || '') + '</div>';
-      player = new maplibregl.Marker({ element: el, anchor: 'bottom' });
-      player.setLngLat(m.at).addTo(map);
-    }
-    player.setLngLat(m.at);
-    player.getElement().classList.toggle('dg-walking', !!m.walking);
+    playerAt = m.at; // the app draws the guardian itself; the page only needs where he stands
   }
 
   // ───────────────────────── messages from the app ─────────────────────────
@@ -712,14 +829,6 @@
           return t;
         },
       });
-    } else if (m.type === 'fit') {
-      var b = new maplibregl.LngLatBounds();
-      m.points.forEach(function (p) {
-        b.extend(p);
-      });
-      map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
-      var fit = map.cameraForBounds(b, { padding: m.padding, bearing: 0, maxZoom: m.maxZoom || 16 });
-      if (fit) map.easeTo({ center: fit.center, zoom: fit.zoom, bearing: 0, pitch: closePitch(fit.zoom, 0), duration: 650 });
     } else if (m.type === 'data') {
       setData(m);
     } else if (m.type === 'player') {

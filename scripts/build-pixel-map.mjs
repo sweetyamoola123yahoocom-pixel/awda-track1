@@ -26,7 +26,6 @@ html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; overflow: h
 body { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
 /* THE pixel look: the low-resolution map canvas is enlarged with hard, nearest-neighbour pixels. */
 .maplibregl-canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
-#zones { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
 .maplibregl-marker { z-index: 2; }
 .maplibregl-ctrl-attrib { font: 10px system-ui, sans-serif; }
 .dg-label {
@@ -39,6 +38,7 @@ body { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color
 .dg-label-personal span { color: #f6e7c6; }
 .dg-label-special { background: #ffe49a; border-color: #e8b931; color: #a97d0c; }
 .dg-label-special span { color: #1c2b2d; }
+.dg-label-target { border-color: #e9573f; border-width: 3px; }
 .dg-flag { line-height: 0; cursor: pointer; }
 .dg-flag.dg-selected { transform: scale(1.2); }
 .dg-player { position: relative; width: 60px; height: 72px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; pointer-events: none; }
@@ -59,7 +59,6 @@ const html = `<!DOCTYPE html>
 <style>${CSS}</style>
 </head><body>
 <div id="map"></div>
-<svg id="zones"></svg>
 <script>${inline(read('node_modules/maplibre-gl/dist/maplibre-gl.js'))}</script>
 <script>window.DG_TEXTURES = ${JSON.stringify(textures)}; window.DG_BUILDINGS = ${JSON.stringify(BUILDING_STYLES)}; window.DG_SPRITES = ${JSON.stringify(PARK_SPRITES)};</script>
 <script>${inline(read('scripts/pixel-map/runtime.js'))}</script>
@@ -81,7 +80,7 @@ if (at > 0) {
   mkdirSync(dir, { recursive: true });
   const center = [54.3705, 24.4764]; // Abu Dhabi Corniche: buildings, parks, roads, sea
   const demo = `<script>
-window.DG_INIT = { center: ${JSON.stringify(center)}, zoom: 16.6, pitch: 55, pixelSize: 2 /* the test browser is 1x density; 2 here looks like 6 on a 3x iPhone */, guardianSvg: '<div style="width:44px;height:66px;background:#fff;border:2px solid #333"></div>', flagSvg: '<div style="width:24px;height:30px;background:#0F5257"></div>' };
+window.DG_INIT = { center: ${JSON.stringify(center)}, zoom: 15.2, pitch: 55, locked: true, pixelSize: 2 /* the test browser is 1x density; 2 here looks like 6 on a 3x iPhone */, guardianSvg: '<div style="width:44px;height:66px;background:#fff;border:2px solid #333"></div>', flagSvg: '<div style="width:24px;height:30px;background:#0F5257"></div>' };
 window.ReactNativeWebView = { postMessage: function (m) { console.log('DG->app', m); if (JSON.parse(m).type === 'ready') runDemo(); } };
 // Offline sample city (the test browser can't reach OpenFreeMap): copies every map layer onto
 // a hand-made GeoJSON source, so the real style rules are exercised.
@@ -120,11 +119,13 @@ function demoCity(map) {
 }
 function runDemo() {
   demoCity(DG.getMap());
-  DG.receive({ type: 'data', selectedId: null, zones: [
-    { id: 'a', is_special: false, lat: 24.4775, lng: 54.3690, radius_m: 400, title: 'Ghaf Zone', sub: '5 days left' },
-    { id: 'b', is_special: true, lat: 24.4745, lng: 54.3735, radius_m: 300, title: 'Al Mirfa Beach', sub: 'Best animal odds' } ],
+  DG.receive({ type: 'player', at: ${JSON.stringify(center)} });
+  DG.receive({ type: 'data', selectedId: null, targetId: 'a', rules: { nearM: 4000, box: { w: 168, h: 46 }, playerBox: { w: 80, h: 110 } }, zones: [
+    { id: 'a', is_special: false, lat: 24.4790, lng: 54.3690, radius_m: 250, title: 'Ghaf Hotspot', sub: 'Moves in 1h 24m' },
+    { id: 'c', is_special: false, lat: 24.4745, lng: 54.3660, radius_m: 250, title: 'Falcon Hotspot', sub: 'Moves in 2h 5m' },
+    { id: 'b', is_special: true, lat: 24.4740, lng: 54.3745, radius_m: 300, title: 'Al Mirfa Beach', sub: 'Best animal odds' } ],
     reports: [{ id: 'r', lat: 24.4760, lng: 54.3712 }] });
-  var b = 0; setInterval(function () { b = (b + 2) % 360; DG.receive({ type: 'camera', center: ${JSON.stringify(center)}, bearing: b, pitch: 55, zoom: 16.6, padTop: 250, duration: 330 }); }, 330);
+  var b = 0; setInterval(function () { b = (b + 2) % 360; DG.receive({ type: 'camera', center: ${JSON.stringify(center)}, bearing: b, pitch: 55, zoom: 15.2, padTop: 250, duration: 330 }); }, 330);
 }
 </script>`;
   writeFileSync(join(dir, 'index.html'), html.replace('<div id="map"></div>', demo + '<div id="map"></div>'));

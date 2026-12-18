@@ -2,7 +2,7 @@ import * as Haptics from 'expo-haptics';
 import * as Location from 'expo-location';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle as SvgCircle, Path } from 'react-native-svg';
 
@@ -10,16 +10,18 @@ import { AppText } from '@/components/app-text';
 import { DuneScene } from '@/components/art/dune-scene';
 import { SpotGlyph } from '@/components/art/spot-pin';
 import { GameButton } from '@/components/game-button';
-import { CompassIcon, GearIcon, LocateIcon, PawIcon } from '@/components/icons';
+import { GearIcon, PawIcon } from '@/components/icons';
 import { Screen } from '@/components/screen';
 import { useI18n } from '@/i18n';
-import type { CameraMode, Motion } from '@/lib/nav-camera';
+import { NAV_CAMERA, type Motion } from '@/lib/nav-camera';
 import { useTestMode } from '@/lib/settings';
-import { loadReports, loadZones, type Report, type Zone } from '@/lib/zones';
+import { loadHotspots, loadReports, msLeft, type Report, type Zone } from '@/lib/zones';
 import { colors, radius, space } from '@/theme';
 import type { LatLng } from '@/utils/geo';
 
-import { GameMap, type GameMapHandle } from './game-map';
+import { GameMap } from './game-map';
+import { HotspotsList } from './hotspots-list';
+import { TargetNav } from './target-nav';
 import { ZoneSheet, type Selection } from './zone-sheet';
 
 // Web only: teachers on laptops (or who block location) can still play from Liwa.
@@ -29,8 +31,7 @@ export function MapScreen() {
   const { t } = useI18n();
   const insets = useSafeAreaInsets();
   const testMode = useTestMode();
-  const mapRef = useRef<GameMapHandle>(null);
-  const [mode, setMode] = useState<CameraMode>('follow');
+  const screen = useWindowDimensions();
 
   const [permission, requestPermission] = Location.useForegroundPermissions();
   const [me, setMe] = useState<LatLng | null>(null);
@@ -43,6 +44,19 @@ export function MapScreen() {
   const [loadError, setLoadError] = useState(false);
   const [selection, setSelection] = useState<Selection | null>(null);
   const loadedFor = useRef<LatLng | null>(null);
+  const meRef = useRef<LatLng | null>(null);
+  useEffect(() => {
+    meRef.current = me;
+  }, [me]);
+  const [heading, setHeading] = useState(0);
+  const [targetId, setTargetId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [showList, setShowList] = useState(false);
+  const [, setClock] = useState(0); // re-draw countdowns
+  const targetRef = useRef<string | null>(null);
+  useEffect(() => {
+    targetRef.current = targetId;
+  }, [targetId]);
 
   // Ask for location once, automatically, the first time.
   useEffect(() => {
@@ -84,29 +98,60 @@ export function MapScreen() {
     };
   }, [permission?.granted, locAttempt, demo]);
 
-  const load = useCallback(async (at: LatLng) => {
-    loadedFor.current = at;
-    setLoadError(false);
-    try {
-      const [z, r] = await Promise.all([loadZones(at), loadReports()]);
+  const applyHotspots = useCallback(
+    (z: Zone[]) => {
       setZones(z);
-      setReports(r);
-    } catch {
-      loadedFor.current = null;
-      setLoadError(true);
-    }
+      // The target moved away (expired): say so and clear it.
+      const tid = targetRef.current;
+      if (tid && !z.some((x) => x.id === tid && msLeft(x) > 0)) {
+        setTargetId(null);
+        setNotice(t('targetMoved'));
+      }
+    },
+    [t],
+  );
+
+  const load = useCallback(
+    async (at: LatLng) => {
+      loadedFor.current = at;
+      setLoadError(false);
+      try {
+        const [z, r] = await Promise.all([loadHotspots(at), loadReports()]);
+        applyHotspots(z);
+        setReports(r);
+      } catch {
+        loadedFor.current = null;
+        setLoadError(true);
+      }
+    },
+    [applyHotspots],
+  );
+
+  // Countdowns tick; when a hotspot's time is up, fetch the new ones.
+  useEffect(() => {
+    const id = setInterval(() => setClock((c) => c + 1), 15_000);
+    return () => clearInterval(id);
   }, []);
+  useEffect(() => {
+    if (zones.length === 0) return;
+    const soonest = Math.min(...zones.map(msLeft));
+    const id = setTimeout(() => meRef.current && load(meRef.current), soonest + 2000);
+    return () => clearTimeout(id);
+  }, [zones, load]);
+
+  // Notices fade after a few seconds.
+  useEffect(() => {
+    if (!notice) return;
+    const id = setTimeout(() => setNotice(null), 6000);
+    return () => clearTimeout(id);
+  }, [notice]);
 
   // Load zones once we know where the player is.
   useEffect(() => {
     if (me && !loadedFor.current && !loadError) load(me);
   }, [me, load, loadError]);
 
-  // Coming back from a cleanup or report: refresh reports (and zones, which may have expired).
-  const meRef = useRef(me);
-  useEffect(() => {
-    meRef.current = me;
-  }, [me]);
+  // Coming back from a cleanup or report: refresh reports (and hotspots, which may have moved).
   const focusCount = useRef(0);
   useFocusEffect(
     useCallback(() => {
@@ -115,8 +160,6 @@ export function MapScreen() {
     }, [load]),
   );
 
-  const following = mode === 'follow';
-
   const personal = useMemo(() => zones.filter((z) => !z.is_special), [zones]);
   const selectedId =
     selection?.kind === 'zone' ? selection.zone.id : selection?.kind === 'report' ? selection.report.id : null;
@@ -124,7 +167,24 @@ export function MapScreen() {
   function selectZone(z: Zone) {
     Haptics.selectionAsync().catch(() => {});
     setSelection({ kind: 'zone', zone: z });
-    mapRef.current?.focusZone(z);
+  }
+
+  function chooseTarget(z: Zone) {
+    Haptics.selectionAsync().catch(() => {});
+    setTargetId(z.id);
+    setShowList(false);
+    setSelection(null);
+  }
+
+  // ⚠️ TEST MODE: make hotspots move / rotate right now.
+  async function testRespawn(kind: 'personal' | 'special'): Promise<string | null> {
+    if (!me) return null;
+    try {
+      applyHotspots(await loadHotspots(me, kind));
+      return null;
+    } catch (e) {
+      return e instanceof Error && e.message === 'test_mode_off' ? t('testModeServerOff') : t('zonesLoadFailed');
+    }
   }
 
   const clearSelection = useCallback(() => setSelection(null), []);
@@ -134,17 +194,6 @@ export function MapScreen() {
     setSelection({ kind: 'report', report: r });
   }
 
-  function recenter() {
-    setSelection(null);
-    mapRef.current?.recenter();
-  }
-
-  function toggleFullMap() {
-    const pts = zones.map((z) => ({ latitude: z.lat, longitude: z.lng }));
-    if (me) pts.push(me);
-    setSelection(null);
-    mapRef.current?.toggleOverview(pts);
-  }
 
   const chooseDemo = () => {
     setDemo(true);
@@ -220,27 +269,53 @@ export function MapScreen() {
     );
   }
 
+  const target = zones.find((z) => z.id === targetId) ?? null;
+  const top = Math.round(screen.height * NAV_CAMERA.playerFromTop);
+  const playerY = top + (screen.height - top) / 2; // where the guardian stands on screen
+
   return (
     <Screen>
       <GameMap
-        ref={mapRef}
         me={me}
         motion={motion}
         zones={zones}
         reports={reports}
         selectedId={selectedId}
+        targetId={target?.id ?? null}
         onSelectZone={selectZone}
         onSelectReport={selectReport}
         onPressMap={clearSelection}
-        onModeChange={setMode}
+        onHeading={setHeading}
       />
 
-      {/* Top: zones this week + settings */}
+      {/* Navigation to the chosen hotspot */}
+      {target && !showList && (
+        <TargetNav
+          target={target}
+          me={me}
+          heading={heading}
+          screen={{ w: screen.width, h: screen.height }}
+          player={{ x: screen.width / 2, y: playerY - 30 }}
+          bounds={{ top: insets.top + 130, bottom: screen.height - insets.bottom - 150 }}
+          chipTop={insets.top + 64}
+          onClear={() => setTargetId(null)}
+        />
+      )}
+
+      {notice && (
+        <View style={[styles.notice, { top: insets.top + (target ? 130 : 64) }]} pointerEvents="none">
+          <AppText variant="label" color={colors.ink} align="center">
+            {notice}
+          </AppText>
+        </View>
+      )}
+
+      {/* Top: hotspots near you + settings */}
       <View style={[styles.top, { paddingTop: insets.top + space.sm }]} pointerEvents="box-none">
         <View style={styles.statusChip}>
           <ZoneDot />
           <AppText variant="label" color={colors.paper}>
-            {t('zonesThisWeek', { count: personal.length })}
+            {t('hotspotsNearYou', { count: personal.length })}
           </AppText>
         </View>
         <View style={styles.flex} />
@@ -254,7 +329,7 @@ export function MapScreen() {
       </View>
 
       {(testMode || demo) && (
-        <View style={[styles.testBadge, { top: insets.top + 64 }]} pointerEvents="none">
+        <View style={[styles.testBadge, { top: insets.top + (target ? 124 : 64) }]} pointerEvents="none">
           <AppText variant="label" color={colors.ink} align="center">
             {[testMode && t('testModeOn'), demo && t('demoLocation')].filter(Boolean).join(' · ')}
           </AppText>
@@ -270,20 +345,15 @@ export function MapScreen() {
         </View>
       )}
 
-      {/* Side: all zones + my location */}
+      {/* Side: the Hotspots list */}
       {!selection && (
         <View style={[styles.side, { bottom: insets.bottom + 132 }]} pointerEvents="box-none">
-          <RoundButton
-            label={mode === 'overview' ? t('backToFollow') : t('fullMap')}
-            onPress={toggleFullMap}
-            tone={mode === 'overview' ? 'teal' : 'gold'}>
-            <CompassIcon color={mode === 'overview' ? colors.paper : colors.goldDeep} />
+          <RoundButton label={t('hotspots')} onPress={() => setShowList(true)} tone="gold">
+            <HotspotGlyph />
           </RoundButton>
-          {!following && (
-            <RoundButton label={t('recenter')} onPress={recenter} tone="sand">
-              <LocateIcon color={colors.teal} />
-            </RoundButton>
-          )}
+          <AppText variant="small" color={colors.goldDeep} align="center" style={styles.sideLabel}>
+            {t('hotspots')}
+          </AppText>
         </View>
       )}
 
@@ -311,7 +381,19 @@ export function MapScreen() {
         </View>
       )}
 
-      {selection && (
+      {showList && (
+        <HotspotsList
+          zones={zones}
+          me={me}
+          targetId={target?.id ?? null}
+          testMode={testMode}
+          onChoose={chooseTarget}
+          onClose={() => setShowList(false)}
+          onTest={testRespawn}
+        />
+      )}
+
+      {selection && !showList && (
         <ZoneSheet
           selection={selection}
           me={me}
@@ -321,6 +403,16 @@ export function MapScreen() {
         />
       )}
     </Screen>
+  );
+}
+
+function HotspotGlyph() {
+  return (
+    <Svg width={26} height={26} viewBox="0 0 26 26">
+      <SvgCircle cx={13} cy={13} r={11} fill="none" stroke={colors.goldDeep} strokeWidth={2.5} />
+      <SvgCircle cx={13} cy={13} r={6.5} fill="none" stroke={colors.goldDeep} strokeWidth={2.5} />
+      <SvgCircle cx={13} cy={13} r={2.6} fill={colors.sunset} />
+    </Svg>
   );
 }
 
@@ -453,7 +545,25 @@ const styles = StyleSheet.create({
     padding: space.md,
     ...shadow,
   },
-  side: { position: 'absolute', end: space.lg, gap: space.md },
+  side: { position: 'absolute', end: space.lg, alignItems: 'center', gap: 2 },
+  sideLabel: {
+    backgroundColor: colors.goldGlow,
+    borderRadius: radius.pill,
+    paddingHorizontal: 6,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: colors.gold,
+  },
+  notice: {
+    position: 'absolute',
+    left: space.lg,
+    right: space.lg,
+    backgroundColor: colors.goldGlow,
+    borderRadius: radius.lg,
+    borderWidth: 2,
+    borderColor: colors.gold,
+    padding: space.md,
+  },
   round: {
     width: 48,
     height: 48,

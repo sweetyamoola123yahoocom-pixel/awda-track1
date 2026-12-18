@@ -1,17 +1,16 @@
 // Navigation-style map camera (like driving mode): follows the player, tilted, heading-up.
-// All camera logic lives here so phase 2 (Mapbox + 3D character) can reuse or replace it.
+// All camera logic lives here; every map engine uses it.
 import * as Location from 'expo-location';
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, type RefObject } from 'react';
 
 import { distanceMeters, type LatLng } from '@/utils/geo';
 
-export type CameraMode = 'follow' | 'free' | 'overview';
 export type Motion = { speed: number | null; course: number | null };
 
 export const NAV_CAMERA = {
-  pitch: 60, // degrees of tilt in follow mode
-  zoom: 17.6, // Google Maps (Android): ~250–350 m visible ahead
-  altitude: 380, // Apple Maps (iPhone) uses altitude in metres instead of zoom
+  pitch: 55, // degrees of tilt (locked)
+  zoom: 16.2, // Google Maps (Android) zoom: about 1–2 km visible ahead (locked)
+  altitude: 1100, // Apple Maps (iPhone) uses altitude in metres instead of zoom
   updateMs: 250, // how often the camera is nudged
   smoothing: 0.22, // 0..1 — how fast the map turns towards the new heading
   minTurnDeg: 1.5, // ignore smaller heading changes (no jitter)
@@ -46,13 +45,19 @@ export function isWalking(m: Motion) {
 }
 
 /**
- * Drives `mapRef` while in follow mode. Returns the current mode and the actions for the
- * Re-center / Full map buttons and for "the player dragged the map".
+ * Locked camera: always follows the player, tilted and heading-up. The player can't zoom out or
+ * drag the map away (the maps switch those gestures off). `onHeading` hears the camera's heading
+ * (degrees) when it changes, e.g. to point an arrow at a target.
  */
-export function useNavCamera(mapRef: RefObject<CameraTarget | null>, me: LatLng | null, motion: Motion) {
-  const [mode, setMode] = useState<CameraMode>('follow');
+export function useNavCamera(
+  mapRef: RefObject<CameraTarget | null>,
+  me: LatLng | null,
+  motion: Motion,
+  onHeading?: (deg: number) => void,
+) {
   const meRef = useRef(me);
   const motionRef = useRef(motion);
+  const onHeadingRef = useRef(onHeading);
   const compass = useRef<number | null>(null);
   const heading = useRef<number | null>(null);
   const last = useRef<{ center: LatLng; heading: number } | null>(null);
@@ -60,7 +65,8 @@ export function useNavCamera(mapRef: RefObject<CameraTarget | null>, me: LatLng 
   useEffect(() => {
     meRef.current = me;
     motionRef.current = motion;
-  }, [me, motion]);
+    onHeadingRef.current = onHeading;
+  }, [me, motion, onHeading]);
 
   // Compass heading (used while standing still).
   useEffect(() => {
@@ -94,6 +100,7 @@ export function useNavCamera(mapRef: RefObject<CameraTarget | null>, me: LatLng 
         return;
       }
       last.current = { center: at, heading: h };
+      onHeadingRef.current?.(h);
       map.animateCamera(
         { center: at, heading: h, pitch: NAV_CAMERA.pitch, zoom: NAV_CAMERA.zoom, altitude: NAV_CAMERA.altitude },
         { duration },
@@ -102,38 +109,11 @@ export function useNavCamera(mapRef: RefObject<CameraTarget | null>, me: LatLng 
     [mapRef],
   );
 
-  // While following: nudge the camera a few times a second.
+  // Nudge the camera a few times a second, always.
   useEffect(() => {
-    if (mode !== 'follow') return;
     last.current = null;
     tick(600); // first move: glide into position
     const id = setInterval(() => tick(NAV_CAMERA.updateMs + 80), NAV_CAMERA.updateMs);
     return () => clearInterval(id);
-  }, [mode, tick]);
-
-  const follow = useCallback(() => setMode('follow'), []);
-  const release = useCallback(() => setMode((m) => (m === 'follow' ? 'free' : m)), []);
-  const free = useCallback(() => setMode('free'), []);
-
-  /** Flat, north-up view that fits all the given points; calling again goes back to follow. */
-  const toggleOverview = useCallback(
-    (points: LatLng[]) => {
-      if (mode === 'overview') return setMode('follow');
-      setMode('overview');
-      const map = mapRef.current;
-      if (!map || points.length === 0) return;
-      map.animateCamera({ heading: 0, pitch: 0 }, { duration: 250 });
-      setTimeout(
-        () =>
-          map.fitToCoordinates(points, {
-            edgePadding: { top: 160, bottom: 240, left: 60, right: 60 },
-            animated: true,
-          }),
-        280,
-      );
-    },
-    [mode, mapRef],
-  );
-
-  return { mode, follow, release, free, toggleOverview };
+  }, [tick]);
 }

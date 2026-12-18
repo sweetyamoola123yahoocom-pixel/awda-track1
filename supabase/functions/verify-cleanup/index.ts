@@ -131,11 +131,14 @@ Deno.serve(async (req) => {
     return json({ error: 'daily_limit', limit: DAILY_ATTEMPT_LIMIT }, 429);
   }
 
-  // Which zone is the player in? (their own active zones + special zones)
+  // Which hotspot is the player in? (their own + the active Al Dhafra specials). Hotspots that
+  // moved in the last 15 minutes still count, so a cleanup started inside one isn't lost.
+  const graceIso = new Date(Date.now() - 15 * 60_000).toISOString();
   const { data: zoneRows } = await admin
     .from('zones')
     .select('id, is_special, lat, lng, radius_m, name_en, name_ar, owner_id, expires_at')
-    .or(`is_special.eq.true,and(owner_id.eq.${user.id},expires_at.gt.${new Date().toISOString()})`);
+    .gt('expires_at', graceIso)
+    .or(`is_special.eq.true,owner_id.eq.${user.id}`);
   const zones = (zoneRows ?? []) as Zone[];
   let zone: Zone | null = null;
   if (pretendZoneId) zone = zones.find((z) => z.id === pretendZoneId) ?? null;

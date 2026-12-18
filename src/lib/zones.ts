@@ -1,9 +1,11 @@
-import * as Location from 'expo-location';
+import { FunctionsHttpError } from '@supabase/supabase-js';
 
+import type { StringKey } from '@/i18n/strings';
 import { distanceMeters, type LatLng } from '@/utils/geo';
 
 import { supabase } from './supabase';
 
+/** A hotspot: personal (owner_id = me, moves every 2–3 h) or Al Dhafra special (rotates every 3 days). */
 export type Zone = {
   id: string;
   owner_id: string | null;
@@ -18,27 +20,30 @@ export type Zone = {
 
 export type Report = { id: string; lat: number; lng: number; created_at: string };
 
-const MIN_KM = 3;
-const MAX_KM = 20;
+/** Phone clock minus server clock, so countdowns match the server even if the phone's clock is off. */
+let clockSkewMs = 0;
+export function serverNow(): number {
+  return Date.now() - clockSkewMs;
+}
 
-/** This week's personal zones (creating them the first time) plus the special Al Dhafra zones. */
-export async function loadZones(me: LatLng): Promise<Zone[]> {
-  const { data, error } = await supabase
-    .from('zones')
-    .select('*')
-    .or(`is_special.eq.true,expires_at.gt.${new Date().toISOString()}`);
-  if (error) throw error;
-  const zones = (data ?? []) as Zone[];
-  if (zones.some((z) => !z.is_special)) return zones;
-
-  const positions = await pickLandPositions(me, 3);
-  const { data: created, error: e2 } = await supabase.rpc('create_my_zones', {
-    p_lat: me.latitude,
-    p_lng: me.longitude,
-    p_zones: positions.map((p) => ({ lat: p.latitude, lng: p.longitude })),
+/**
+ * My 3 personal hotspots + the active Al Dhafra specials. The server makes, moves and rotates
+ * them. `force` (test mode only) makes them move right now.
+ */
+export async function loadHotspots(me: LatLng, force?: 'personal' | 'special' | 'all'): Promise<Zone[]> {
+  const { data, error } = await supabase.functions.invoke('hotspots', {
+    body: { lat: me.latitude, lng: me.longitude, ...(force ? { force } : {}) },
   });
-  if (e2) throw e2;
-  return [...zones.filter((z) => z.is_special), ...((created ?? []) as Zone[])];
+  if (error) {
+    let code = 'network';
+    if (error instanceof FunctionsHttpError) {
+      const body = await error.context.json().catch(() => null);
+      code = body?.error ?? `http_${error.context.status}`;
+    }
+    throw new Error(code);
+  }
+  if (typeof data?.now === 'string') clockSkewMs = Date.now() - Date.parse(data.now);
+  return (data?.hotspots ?? []) as Zone[];
 }
 
 /** Active litter reports from all players (shown as small markers). */
@@ -54,49 +59,31 @@ export async function loadReports(): Promise<Report[]> {
   return (data ?? []) as Report[];
 }
 
-export function daysLeft(z: Zone): number | null {
-  if (!z.expires_at) return null;
-  return Math.max(0, Math.ceil((Date.parse(z.expires_at) - Date.now()) / 86_400_000));
+/** Milliseconds until the hotspot moves (0 when it already has). */
+export function msLeft(z: Zone): number {
+  return z.expires_at ? Math.max(0, Date.parse(z.expires_at) - serverNow()) : 0;
+}
+
+type T = (key: StringKey, vars?: Record<string, string | number>) => string;
+
+/** "2d 5h", "1h 24m" or "7m" (Arabic: "2ي 5س", "1س 24د", "7د"). */
+export function timeLeftText(z: Zone, t: T): string {
+  const mins = Math.max(1, Math.ceil(msLeft(z) / 60_000));
+  const d = Math.floor(mins / 1440), h = Math.floor((mins % 1440) / 60), m = mins % 60;
+  if (d > 0) return t('timeDH', { d, h });
+  if (h > 0) return t('timeHM', { h, m });
+  return t('timeM', { m });
+}
+
+/** Label under a hotspot's name: "Best animal odds" or "Moves in 1h 24m". */
+export function hotspotSub(z: Zone, t: T): string {
+  return z.is_special ? t('bestOdds') : t('movesIn', { time: timeLeftText(z, t) });
+}
+
+export function hotspotDistance(me: LatLng, z: Zone): number {
+  return distanceMeters(me, { latitude: z.lat, longitude: z.lng });
 }
 
 export function isInside(me: LatLng | null, z: Zone): boolean {
-  return !!me && distanceMeters(me, { latitude: z.lat, longitude: z.lng }) <= z.radius_m;
-}
-
-function offset(from: LatLng, meters: number, bearing: number): LatLng {
-  const dLat = (meters * Math.cos(bearing)) / 111_320;
-  const dLng = (meters * Math.sin(bearing)) / (111_320 * Math.max(Math.cos((from.latitude * Math.PI) / 180), 0.2));
-  return { latitude: from.latitude + dLat, longitude: from.longitude + dLng };
-}
-
-/**
- * Random positions 3–20 km away, at least 4 km apart. Each is checked with the phone's own
- * map lookup; positions with no address (usually sea or empty desert) are skipped.
- */
-async function pickLandPositions(me: LatLng, want: number): Promise<LatLng[]> {
-  const picked: LatLng[] = [];
-  const fallback: LatLng[] = [];
-  let lookupFailures = 0;
-
-  for (let tries = 0; tries < 14 && picked.length < want; tries++) {
-    const km = MIN_KM + Math.sqrt(Math.random()) * (MAX_KM - MIN_KM);
-    const c = offset(me, km * 1000, Math.random() * 2 * Math.PI);
-    if ([...picked, ...fallback].some((p) => distanceMeters(p, c) < 4000)) continue;
-
-    let onLand: boolean;
-    try {
-      const r = await Location.reverseGeocodeAsync(c);
-      const a = r[0];
-      onLand = !!a && !!(a.city || a.district || a.street || a.streetNumber);
-    } catch {
-      lookupFailures++;
-      onLand = lookupFailures > 3; // lookup unavailable: accept random positions
-    }
-    if (onLand) picked.push(c);
-    else if (fallback.length < want) fallback.push(c);
-  }
-
-  // Never leave a player with fewer than 2 zones.
-  while (picked.length < 2 && fallback.length > 0) picked.push(fallback.shift()!);
-  return picked;
+  return !!me && hotspotDistance(me, z) <= z.radius_m;
 }

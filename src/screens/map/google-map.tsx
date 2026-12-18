@@ -1,61 +1,66 @@
-// The 'google' map engine on phones: react-native-maps + navigation camera + guardian sprite.
+// The 'google' map engine on phones: react-native-maps + locked navigation camera + guardian sprite.
 // game-map.tsx chooses between this and the pixel map; the web version is game-map.web.tsx.
-import { useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
-import MapView, { Marker, PROVIDER_DEFAULT } from 'react-native-maps';
+import MapView, { PROVIDER_DEFAULT } from 'react-native-maps';
 
-import { GuardianPin, GuardianSprite } from '@/components/art/guardian';
+import { GuardianSprite } from '@/components/art/guardian';
 import { desertMapStyle } from '@/components/map-style';
 import { isWalking, NAV_CAMERA, useNavCamera } from '@/lib/nav-camera';
-import type { LatLng } from '@/utils/geo';
+import { hotspotDistance } from '@/lib/zones';
 
-import type { GameMapProps } from './game-map-types';
+import { LABEL_NEAR_M, pickLabels, type GameMapProps } from './game-map-types';
 import { ZoneLayer } from './zone-layer';
 
 const SPRITE = 60;
 
 export function GoogleGameMap({
-  ref,
   me,
   motion,
   zones,
   reports,
   selectedId,
+  targetId,
   onSelectZone,
   onSelectReport,
   onPressMap,
-  onModeChange,
+  onHeading,
 }: GameMapProps) {
   const mapRef = useRef<MapView>(null);
-  const [mapHeight, setMapHeight] = useState(0);
-  const camera = useNavCamera(mapRef, me, motion);
-  const following = camera.mode === 'follow';
-  const padTop = following ? Math.round(mapHeight * NAV_CAMERA.playerFromTop) : 0;
-  const playerY = padTop + (mapHeight - padTop) / 2; // screen point the camera centres on
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  useNavCamera(mapRef, me, motion, onHeading);
+  const padTop = Math.round(size.h * NAV_CAMERA.playerFromTop);
+  const playerY = padTop + (size.h - padTop) / 2; // screen point the camera centres on
 
-  useEffect(() => onModeChange(camera.mode), [camera.mode, onModeChange]);
-
-  useImperativeHandle(
-    ref,
-    () => ({
-      focusZone(z) {
-        camera.free();
-        const span = (z.radius_m * 3) / 111_320;
-        mapRef.current?.animateCamera({ heading: 0, pitch: 0 }, { duration: 200 });
-        setTimeout(
-          () =>
-            mapRef.current?.animateToRegion(
-              { latitude: z.lat - span * 0.2, longitude: z.lng, latitudeDelta: span, longitudeDelta: span },
-              450,
-            ),
-          220,
-        );
-      },
-      recenter: camera.follow,
-      toggleOverview: camera.toggleOverview,
-    }),
-    [camera],
-  );
+  // Which hotspot labels fit on screen without overlapping each other or the guardian.
+  const [labelIds, setLabelIds] = useState<Set<string>>(new Set());
+  const latest = useRef({ zones, me, targetId, size, playerY });
+  useEffect(() => {
+    latest.current = { zones, me, targetId, size, playerY };
+  }, [zones, me, targetId, size, playerY]);
+  useEffect(() => {
+    let alive = true;
+    const update = async () => {
+      const { zones: zs, me: at, targetId: tid, size: s, playerY: py } = latest.current;
+      const map = mapRef.current;
+      if (!map || s.w === 0) return;
+      const near = zs.filter((z) => z.id === tid || hotspotDistance(at, z) <= LABEL_NEAR_M);
+      const items = await Promise.all(
+        near.map(async (z) => {
+          const p = await map.pointForCoordinate({ latitude: z.lat, longitude: z.lng }).catch(() => null);
+          return p ? { id: z.id, x: p.x, y: p.y, dist: hotspotDistance(at, z), target: z.id === tid } : null;
+        }),
+      );
+      const keep = pickLabels(items.filter((i) => i != null), { x: s.w / 2, y: py }, s);
+      if (alive) setLabelIds((prev) => (sameSet(prev, keep) ? prev : keep));
+    };
+    update();
+    const id = setInterval(update, 700);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, []);
 
   return (
     <>
@@ -71,15 +76,18 @@ export function GoogleGameMap({
           altitude: NAV_CAMERA.altitude,
         }}
         mapPadding={{ top: padTop, bottom: 0, left: 0, right: 0 }}
-        onLayout={(e) => setMapHeight(e.nativeEvent.layout.height)}
-        onPanDrag={camera.release}
+        onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}
         customMapStyle={Platform.OS === 'android' ? desertMapStyle : undefined}
         mapType={Platform.OS === 'ios' ? 'mutedStandard' : 'standard'}
         userInterfaceStyle="light"
         showsUserLocation={false}
         showsMyLocationButton={false}
-        pitchEnabled
-        rotateEnabled
+        // Locked camera: no dragging, zooming, rotating or tilting by hand.
+        scrollEnabled={false}
+        zoomEnabled={false}
+        zoomTapEnabled={false}
+        rotateEnabled={false}
+        pitchEnabled={false}
         showsPointsOfInterests={false}
         showsBuildings
         showsTraffic={false}
@@ -91,14 +99,15 @@ export function GoogleGameMap({
           zones={zones}
           reports={reports}
           selectedId={selectedId}
+          targetId={targetId}
+          labelIds={labelIds}
           onSelectZone={onSelectZone}
           onSelectReport={onSelectReport}
         />
-        {!following && <PlayerMarker at={me} />}
       </MapView>
 
-      {/* Follow mode: the guardian stands still on screen while the map moves under him. */}
-      {following && mapHeight > 0 && (
+      {/* The guardian stands still on screen while the map moves under him. */}
+      {size.h > 0 && (
         <View pointerEvents="none" style={[styles.player, { top: playerY - SPRITE * 1.5 }]}>
           <GuardianSprite size={SPRITE} walking={isWalking(motion)} />
         </View>
@@ -107,18 +116,8 @@ export function GoogleGameMap({
   );
 }
 
-/** The guardian as a normal map marker (free and full-map modes). */
-function PlayerMarker({ at }: { at: LatLng }) {
-  const [frozen, setFrozen] = useState(false);
-  useEffect(() => {
-    const id = setTimeout(() => setFrozen(true), 800);
-    return () => clearTimeout(id);
-  }, []);
-  return (
-    <Marker coordinate={at} anchor={{ x: 0.5, y: 0.92 }} tracksViewChanges={!frozen} zIndex={50}>
-      <GuardianPin size={40} />
-    </Marker>
-  );
+function sameSet(a: Set<string>, b: Set<string>) {
+  return a.size === b.size && [...a].every((x) => b.has(x));
 }
 
 const styles = StyleSheet.create({

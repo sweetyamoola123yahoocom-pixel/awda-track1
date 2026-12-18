@@ -341,6 +341,34 @@ function shrub() {
   return s.outline('#5C4A33');
 }
 
+/** Hotspot totem: a glowing stone base, a pole and a waving banner with a star (teal or gold). */
+function totem({ cloth, clothDark, glow, gem }) {
+  const s = new Sprite(18, 30);
+  // glow on the ground
+  s.rect(2, 27, 14, 2, glow);
+  s.rect(4, 26, 10, 1, glow);
+  // stone base
+  s.rect(5, 23, 8, 4, '#D9C59A');
+  s.rect(5, 23, 8, 1, '#EBDDBB');
+  s.rect(6, 24, 6, 1, gem);
+  // pole
+  s.rect(8, 3, 2, 20, '#6E4C2D');
+  s.set(8, 3, '#8A6338');
+  s.rect(7, 1, 4, 2, '#E8B931'); // gold knob
+  // banner (slight wave)
+  for (let x = 10; x < 17; x++) {
+    const dip = x === 13 || x === 14 ? 1 : 0;
+    s.rect(x, 4 + dip, 1, 8, cloth);
+    s.set(x, 11 + dip, clothDark);
+  }
+  s.set(12, 7, '#FFF9EC'); // star
+  s.set(13, 6, '#FFF9EC');
+  s.set(13, 8, '#FFF9EC');
+  s.set(14, 7, '#FFF9EC');
+  s.set(13, 7, '#FFF9EC');
+  return s.outline();
+}
+
 /** Upright park decorations, with how often each one is picked when scattering. */
 export const PARK_SPRITES = [
   { id: 'sp-tree', weight: 24 },
@@ -379,5 +407,7 @@ export function makeTextures() {
     'sp-fountain': fountain(),
     'sp-mangrove': mangrove(),
     'sp-shrub': shrub(),
+    'sp-totem-teal': totem({ cloth: '#2BA3A0', clothDark: '#0F5257', glow: '#8FD8D3', gem: '#2BA3A0' }),
+    'sp-totem-gold': totem({ cloth: '#E8B931', clothDark: '#A97D0C', glow: '#FFE49A', gem: '#E9573F' }),
   };
 }

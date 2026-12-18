@@ -2,16 +2,16 @@
 // inside a WebView, drawn at low resolution and enlarged with hard pixels.
 // The page itself is built by scripts/build-pixel-map.mjs (see scripts/pixel-map/).
 // Never import this file directly: game-map.tsx loads it only when WebView is available.
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ComponentType, type Ref } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type Ref } from 'react';
 import { Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 
 import { GuardianSprite } from '@/components/art/guardian';
 import { useI18n } from '@/i18n';
 import { isWalking, NAV_CAMERA, useNavCamera, type CameraTarget } from '@/lib/nav-camera';
-import { daysLeft } from '@/lib/zones';
+import { hotspotSub } from '@/lib/zones';
 
-import type { GameMapProps } from './game-map-types';
+import { LABEL_BOX, LABEL_NEAR_M, PLAYER_BOX, type GameMapProps } from './game-map-types';
 import { GoogleGameMap } from './google-map';
 import { PIXEL_MAP_HTML } from './pixel-map-html';
 import { FLAG_SVG, GUARDIAN_SVG } from './web-art';
@@ -55,16 +55,16 @@ export function PixelGameMap(props: GameMapProps) {
 }
 
 function PixelMap({
-  ref,
   me,
   motion,
   zones,
   reports,
   selectedId,
+  targetId,
   onSelectZone,
   onSelectReport,
   onPressMap,
-  onModeChange,
+  onHeading,
   onFatal,
 }: Props) {
   const { t, lang } = useI18n();
@@ -104,65 +104,47 @@ function PixelMap({
     [send],
   );
   const targetRef = useRef<CameraTarget | null>(target);
-  const camera = useNavCamera(targetRef, me, motion);
-  const following = camera.mode === 'follow';
-  const top = following ? Math.round(mapHeight * NAV_CAMERA.playerFromTop) : 0;
+  useNavCamera(targetRef, me, motion, onHeading);
+  const top = Math.round(mapHeight * NAV_CAMERA.playerFromTop);
   const playerY = top + (mapHeight - top) / 2; // screen point the camera centres on
 
   useEffect(() => {
     padTop.current = top;
   }, [top]);
-  useEffect(() => onModeChange(camera.mode), [camera.mode, onModeChange]);
 
-  // Zones, labels and litter pins (label text in the current language).
+  // The "moves in …" text changes every minute.
+  const [minute, setMinute] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setMinute((m) => m + 1), 30_000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Hotspots, labels and litter pins (label text in the current language).
   useEffect(() => {
     send({
       type: 'data',
       selectedId,
-      zones: zones.map((z) => {
-        const d = daysLeft(z);
-        return {
-          id: z.id,
-          is_special: z.is_special,
-          lat: z.lat,
-          lng: z.lng,
-          radius_m: z.radius_m,
-          title: lang === 'ar' ? z.name_ar : z.name_en,
-          sub: z.is_special ? t('bestOdds') : d === 0 || d === 1 ? t('lastDay') : t('daysLeft', { days: d ?? 0 }),
-        };
-      }),
+      targetId,
+      rules: { nearM: LABEL_NEAR_M, box: LABEL_BOX, playerBox: PLAYER_BOX },
+      zones: zones.map((z) => ({
+        id: z.id,
+        is_special: z.is_special,
+        lat: z.lat,
+        lng: z.lng,
+        radius_m: z.radius_m,
+        title: lang === 'ar' ? z.name_ar : z.name_en,
+        sub: hotspotSub(z, t),
+      })),
       reports: reports.map((r) => ({ id: r.id, lat: r.lat, lng: r.lng })),
+      minute,
     });
-  }, [zones, reports, selectedId, lang, t, send]);
+  }, [zones, reports, selectedId, targetId, lang, t, send, minute]);
 
-  // The guardian: drawn by the app while following (sharp sprite), by the page otherwise.
+  // The app draws the guardian (sharp sprite); the page only needs where he stands.
   const walking = isWalking(motion);
   useEffect(() => {
-    send({ type: 'player', visible: !following, at: [me.longitude, me.latitude], walking });
-  }, [following, me.latitude, me.longitude, walking, send]);
-
-  useImperativeHandle(
-    ref,
-    () => ({
-      focusZone(z) {
-        camera.free();
-        const dLat = (z.radius_m * 1.3) / 111_320;
-        const dLng = dLat / Math.max(Math.cos((z.lat * Math.PI) / 180), 0.2);
-        send({
-          type: 'fit',
-          points: [
-            [z.lng - dLng, z.lat - dLat],
-            [z.lng + dLng, z.lat + dLat],
-          ],
-          padding: { top: 60, bottom: 280, left: 30, right: 30 },
-          maxZoom: 17,
-        });
-      },
-      recenter: camera.follow,
-      toggleOverview: camera.toggleOverview,
-    }),
-    [camera, send],
-  );
+    send({ type: 'player', at: [me.longitude, me.latitude] });
+  }, [me.latitude, me.longitude, send]);
 
   const onMessage = (e: WebViewMessageEvent) => {
     let m: { type?: string; id?: string; message?: string };
@@ -181,9 +163,6 @@ function PixelMap({
       }
       case 'press':
         onPressMap();
-        break;
-      case 'drag':
-        camera.release();
         break;
       case 'zone': {
         const z = zones.find((x) => x.id === m.id);
@@ -212,6 +191,7 @@ function PixelMap({
         zoom: NAV_CAMERA.zoom + ZOOM_OFFSET,
         pitch: NAV_CAMERA.pitch,
         pixelSize: PIXEL_SIZE,
+        locked: true,
         guardianSvg: GUARDIAN_SVG,
         flagSvg: FLAG_SVG,
       })}; true;`,
@@ -234,8 +214,8 @@ function PixelMap({
         {...PLATFORM_PROPS(onFatal)}
       />
 
-      {/* Follow mode: the guardian stands still on screen while the map moves under him. */}
-      {following && mapHeight > 0 && (
+      {/* The guardian stands still on screen while the map moves under him. */}
+      {mapHeight > 0 && (
         <View pointerEvents="none" style={[styles.player, { top: playerY - SPRITE * 1.5 }]}>
           <GuardianSprite size={SPRITE} walking={walking} />
         </View>

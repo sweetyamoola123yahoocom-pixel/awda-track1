@@ -7,7 +7,7 @@ import { SpotGlyph } from '@/components/art/spot-pin';
 import { GameButton } from '@/components/game-button';
 import { CloseIcon, StarIcon } from '@/components/icons';
 import { useI18n } from '@/i18n';
-import { daysLeft, isInside, type Report, type Zone } from '@/lib/zones';
+import { isInside, timeLeftText, type Report, type Zone } from '@/lib/zones';
 import { colors, radius, space } from '@/theme';
 import { distanceMeters, formatDistance, type LatLng } from '@/utils/geo';
 
@@ -35,11 +35,14 @@ export function ZoneSheet({ selection, me, testMode, onClean, onClose }: Props) 
   if (selection.kind === 'zone') {
     const z = selection.zone;
     const inside = isInside(me, z);
-    const d = daysLeft(z);
     title = lang === 'ar' ? z.name_ar : z.name_en;
     accent = z.is_special ? colors.gold : colors.shore;
     chip = { text: z.is_special ? t('bestOdds') : t('betterOdds'), gold: z.is_special };
-    lines.push(z.is_special ? t('specialZone') : d === 0 || d === 1 ? t('lastDay') : t('daysLeft', { days: d ?? 0 }));
+    lines.push(
+      z.is_special
+        ? `${t('specialZone')} · ${t('changesIn', { time: timeLeftText(z, t) })}`
+        : t('movesIn', { time: timeLeftText(z, t) }),
+    );
     if (inside) {
       lines.push(t('youreInside'));
       button = { label: t('cleanInZone'), zoneId: z.id };
