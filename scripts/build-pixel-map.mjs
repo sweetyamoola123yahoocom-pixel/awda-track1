@@ -80,7 +80,7 @@ if (at > 0) {
   mkdirSync(dir, { recursive: true });
   const center = [54.3705, 24.4764]; // Abu Dhabi Corniche: buildings, parks, roads, sea
   const demo = `<script>
-window.DG_INIT = { center: ${JSON.stringify(center)}, zoom: 15.2, pitch: 55, locked: true, pixelSize: 2 /* the test browser is 1x density; 2 here looks like 6 on a 3x iPhone */, guardianSvg: '<div style="width:44px;height:66px;background:#fff;border:2px solid #333"></div>', flagSvg: '<div style="width:24px;height:30px;background:#0F5257"></div>' };
+window.DG_INIT = { center: ${JSON.stringify(center)}, zoom: 16.2, zoomRange: 0.5, bearing: 0, pitch: 55, locked: true, pixelSize: 2 /* the test browser is 1x density; 2 here looks like 6 on a 3x iPhone */, guardianSvg: '<div style="width:44px;height:66px;background:#fff;border:2px solid #333"></div>', flagSvg: '<div style="width:24px;height:30px;background:#0F5257"></div>' };
 window.ReactNativeWebView = { postMessage: function (m) { console.log('DG->app', m); if (JSON.parse(m).type === 'ready') runDemo(); } };
 // Offline sample city (the test browser can't reach OpenFreeMap): copies every map layer onto
 // a hand-made GeoJSON source, so the real style rules are exercised.
@@ -119,13 +119,13 @@ function demoCity(map) {
 }
 function runDemo() {
   demoCity(DG.getMap());
-  DG.receive({ type: 'player', at: ${JSON.stringify(center)} });
+  DG.receive({ type: 'follow', center: ${JSON.stringify(center)}, padTop: 250 });
   DG.receive({ type: 'data', selectedId: null, targetId: 'a', rules: { nearM: 4000, box: { w: 168, h: 46 }, playerBox: { w: 80, h: 110 } }, zones: [
     { id: 'a', is_special: false, lat: 24.4790, lng: 54.3690, radius_m: 250, title: 'Ghaf Hotspot', sub: 'Moves in 1h 24m' },
     { id: 'c', is_special: false, lat: 24.4745, lng: 54.3660, radius_m: 250, title: 'Falcon Hotspot', sub: 'Moves in 2h 5m' },
     { id: 'b', is_special: true, lat: 24.4740, lng: 54.3745, radius_m: 300, title: 'Al Mirfa Beach', sub: 'Best animal odds' } ],
     reports: [{ id: 'r', lat: 24.4760, lng: 54.3712 }] });
-  var b = 0; setInterval(function () { b = (b + 2) % 360; DG.receive({ type: 'camera', center: ${JSON.stringify(center)}, bearing: b, pitch: 55, zoom: 15.2, padTop: 250, duration: 330 }); }, 330);
+
 }
 </script>`;
   writeFileSync(join(dir, 'index.html'), html.replace('<div id="map"></div>', demo + '<div id="map"></div>'));

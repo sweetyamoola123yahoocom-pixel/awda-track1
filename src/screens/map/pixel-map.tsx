@@ -2,13 +2,13 @@
 // inside a WebView, drawn at low resolution and enlarged with hard pixels.
 // The page itself is built by scripts/build-pixel-map.mjs (see scripts/pixel-map/).
 // Never import this file directly: game-map.tsx loads it only when WebView is available.
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type Ref } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ComponentType, type Ref } from 'react';
 import { Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 
 import { GuardianSprite } from '@/components/art/guardian';
 import { useI18n } from '@/i18n';
-import { isWalking, NAV_CAMERA, useNavCamera, type CameraTarget } from '@/lib/nav-camera';
+import { isWalking, NAV_CAMERA, useFacing } from '@/lib/nav-camera';
 import { hotspotSub } from '@/lib/zones';
 
 import { LABEL_BOX, LABEL_NEAR_M, PLAYER_BOX, type GameMapProps } from './game-map-types';
@@ -55,6 +55,7 @@ export function PixelGameMap(props: GameMapProps) {
 }
 
 function PixelMap({
+  ref,
   me,
   motion,
   zones,
@@ -71,7 +72,6 @@ function PixelMap({
   const web = useRef<WebView>(null);
   const ready = useRef(false);
   const queue = useRef<object[]>([]);
-  const padTop = useRef(0);
   const [mapHeight, setMapHeight] = useState(0);
 
   // Messages to the page wait until the map inside it has loaded.
@@ -83,34 +83,13 @@ function PixelMap({
     web.current.injectJavaScript(`window.DG && window.DG.receive(${JSON.stringify(msg)}); true;`);
   }, []);
 
-  // The shared navigation camera drives this map through the same two actions as Google's.
-  const target = useMemo<CameraTarget>(
-    () => ({
-      animateCamera(cam, opts) {
-        send({
-          type: 'camera',
-          center: cam.center ? [cam.center.longitude, cam.center.latitude] : undefined,
-          bearing: cam.heading,
-          pitch: cam.pitch,
-          zoom: cam.zoom != null ? cam.zoom + ZOOM_OFFSET : undefined,
-          padTop: padTop.current,
-          duration: opts?.duration ?? 300,
-        });
-      },
-      fitToCoordinates(points, opts) {
-        send({ type: 'fit', points: points.map((p) => [p.longitude, p.latitude]), padding: opts?.edgePadding ?? 60 });
-      },
-    }),
-    [send],
-  );
-  const targetRef = useRef<CameraTarget | null>(target);
-  useNavCamera(targetRef, me, motion, onHeading);
+  // The page owns the camera (finger orbit + pinch) and tells us its bearing.
+  const [bearing, setBearing] = useState<number>(NAV_CAMERA.bearing);
+  useImperativeHandle(ref, () => ({ resetCamera: () => send({ type: 'reset' }) }), [send]);
+
   const top = Math.round(mapHeight * NAV_CAMERA.playerFromTop);
   const playerY = top + (mapHeight - top) / 2; // screen point the camera centres on
 
-  useEffect(() => {
-    padTop.current = top;
-  }, [top]);
 
   // The "moves in …" text changes every minute.
   const [minute, setMinute] = useState(0);
@@ -140,11 +119,12 @@ function PixelMap({
     });
   }, [zones, reports, selectedId, targetId, lang, t, send, minute]);
 
-  // The app draws the guardian (sharp sprite); the page only needs where he stands.
+  // The camera follows the guardian; the app draws him (sharp sprite) where the camera centres.
   const walking = isWalking(motion);
+  const facing = useFacing(motion, bearing);
   useEffect(() => {
-    send({ type: 'player', at: [me.longitude, me.latitude] });
-  }, [me.latitude, me.longitude, send]);
+    send({ type: 'follow', center: [me.longitude, me.latitude], padTop: top });
+  }, [me.latitude, me.longitude, top, send]);
 
   const onMessage = (e: WebViewMessageEvent) => {
     let m: { type?: string; id?: string; message?: string };
@@ -161,6 +141,13 @@ function PixelMap({
         pending.forEach(send);
         break;
       }
+      case 'bearing':
+        if (typeof (m as { deg?: unknown }).deg === 'number') {
+          const deg = (m as { deg: number }).deg;
+          setBearing(deg);
+          onHeading(deg);
+        }
+        break;
       case 'press':
         onPressMap();
         break;
@@ -189,6 +176,9 @@ function PixelMap({
       `window.DG_INIT = ${JSON.stringify({
         center: [me.longitude, me.latitude],
         zoom: NAV_CAMERA.zoom + ZOOM_OFFSET,
+        zoomRange: NAV_CAMERA.zoomRange,
+        bearing: NAV_CAMERA.bearing,
+        degPerPoint: NAV_CAMERA.degPerPoint,
         pitch: NAV_CAMERA.pitch,
         pixelSize: PIXEL_SIZE,
         locked: true,
@@ -217,7 +207,7 @@ function PixelMap({
       {/* The guardian stands still on screen while the map moves under him. */}
       {mapHeight > 0 && (
         <View pointerEvents="none" style={[styles.player, { top: playerY - SPRITE * 1.5 }]}>
-          <GuardianSprite size={SPRITE} walking={walking} />
+          <GuardianSprite size={SPRITE} walking={walking} dir={facing} />
         </View>
       )}
     </View>

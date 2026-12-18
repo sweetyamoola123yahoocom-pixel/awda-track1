@@ -1,12 +1,24 @@
-// The Hotspots panel: a small overview map (icons only, so nothing overlaps) and the list of all
-// hotspots sorted by distance. Tapping one makes it the target and closes the panel.
-import { useState } from 'react';
+// The Hotspots panel: a pixel-art radar that turns with the camera, and the list of all hotspots.
+// Tapping a card, dot or star highlights it, makes it the target and closes the panel smoothly.
+// Nothing moves while the panel is open: the order is fixed when it opens and every card keeps
+// its size (the "Target" badge always has its space).
+import * as Haptics from 'expo-haptics';
+import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
-import Animated, { SlideInDown, SlideOutDown } from 'react-native-reanimated';
+import Animated, {
+  interpolateColor,
+  SlideInDown,
+  SlideOutDown,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Circle, G, Path, Rect, Text as SvgText } from 'react-native-svg';
+import Svg, { G, Rect, Text as SvgText } from 'react-native-svg';
 
 import { AppText } from '@/components/app-text';
+import { GuardianFigure } from '@/components/art/guardian';
 import { GameButton } from '@/components/game-button';
 import { CloseIcon, StarIcon } from '@/components/icons';
 import { useI18n } from '@/i18n';
@@ -17,6 +29,8 @@ import { bearingDeg, formatKm, type LatLng } from '@/utils/geo';
 type Props = {
   zones: Zone[];
   me: LatLng;
+  /** The camera's bearing: "up" on the radar and the card arrows is where the camera faces. */
+  heading: number;
   targetId: string | null;
   testMode: boolean;
   onChoose: (z: Zone) => void;
@@ -25,12 +39,36 @@ type Props = {
   onTest: (kind: 'personal' | 'special') => Promise<string | null>;
 };
 
-export function HotspotsList({ zones, me, targetId, testMode, onChoose, onClose, onTest }: Props) {
-  const { t, lang } = useI18n();
+const PICK_MS = 380; // highlight shows this long before the panel closes
+
+/** Direction of a hotspot on screen, degrees clockwise from "up" (where the camera faces). */
+function screenAngle(me: LatLng, z: Zone, heading: number) {
+  return (bearingDeg(me, { latitude: z.lat, longitude: z.lng }) - heading + 360) % 360;
+}
+
+export function HotspotsList({ zones, me, heading, targetId, testMode, onChoose, onClose, onTest }: Props) {
+  const { t } = useI18n();
   const insets = useSafeAreaInsets();
   const [busy, setBusy] = useState<'personal' | 'special' | null>(null);
   const [testError, setTestError] = useState<string | null>(null);
-  const sorted = [...zones].sort((a, b) => hotspotDistance(me, a) - hotspotDistance(me, b));
+  const [picked, setPicked] = useState<string | null>(null);
+
+  // Order by distance once, when the panel opens (or when the hotspots themselves change).
+  const idsKey = zones.map((z) => z.id).join(',');
+  const order = useMemo(
+    () => [...zones].sort((a, b) => hotspotDistance(me, a) - hotspotDistance(me, b)).map((z) => z.id),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- on purpose: no re-sorting while walking
+    [idsKey],
+  );
+  const sorted = order.map((id) => zones.find((z) => z.id === id)).filter((z): z is Zone => !!z);
+  const highlight = picked ?? targetId;
+
+  function pick(z: Zone) {
+    if (picked) return;
+    Haptics.selectionAsync().catch(() => {});
+    setPicked(z.id);
+    setTimeout(() => onChoose(z), PICK_MS);
+  }
 
   async function test(kind: 'personal' | 'special') {
     setBusy(kind);
@@ -41,7 +79,7 @@ export function HotspotsList({ zones, me, targetId, testMode, onChoose, onClose,
   return (
     <Animated.View
       entering={SlideInDown.springify().damping(18)}
-      exiting={SlideOutDown.duration(180)}
+      exiting={SlideOutDown.duration(220)}
       style={[styles.panel, { paddingTop: insets.top + space.md }]}>
       <View style={styles.header}>
         <AppText variant="title" color={colors.teal} style={styles.flex}>
@@ -53,60 +91,21 @@ export function HotspotsList({ zones, me, targetId, testMode, onChoose, onClose,
       </View>
 
       <ScrollView contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + space.xl }]}>
-        <Overview zones={sorted} me={me} targetId={targetId} onChoose={onChoose} />
+        <Radar zones={sorted} me={me} heading={heading} highlightId={highlight} onPick={pick} />
         <AppText variant="small" color={colors.inkSoft}>
           {t('pickTarget')}
         </AppText>
 
-        {sorted.map((z) => {
-          const target = z.id === targetId;
-          return (
-            <Pressable
-              key={z.id}
-              accessibilityRole="button"
-              onPress={() => onChoose(z)}
-              style={({ pressed }) => [
-                styles.row,
-                z.is_special ? styles.rowSpecial : styles.rowPersonal,
-                target && styles.rowTarget,
-                pressed && styles.pressed,
-              ]}>
-              <View style={[styles.icon, { backgroundColor: z.is_special ? colors.gold : colors.teal }]}>
-                {z.is_special ? <StarIcon size={20} color={colors.paper} /> : <View style={styles.dot} />}
-              </View>
-              <View style={styles.flex}>
-                <AppText variant="label" color={colors.ink} numberOfLines={1}>
-                  {lang === 'ar' ? z.name_ar : z.name_en}
-                </AppText>
-                <AppText variant="small" color={colors.inkSoft}>
-                  {z.is_special ? t('hotspotSpecial') : t('hotspotPersonal')}
-                  {' · '}
-                  {z.is_special ? t('changesIn', { time: timeLeftText(z, t) }) : t('movesIn', { time: timeLeftText(z, t) })}
-                </AppText>
-                {z.is_special && (
-                  <View style={styles.odds}>
-                    <StarIcon size={12} color={colors.goldDeep} />
-                    <AppText variant="small" color={colors.goldDeep}>
-                      {t('bestOdds')}
-                    </AppText>
-                  </View>
-                )}
-              </View>
-              <View style={styles.end}>
-                <AppText variant="label" color={colors.teal}>
-                  {formatKm(hotspotDistance(me, z), lang)}
-                </AppText>
-                {target && (
-                  <View style={styles.targetBadge}>
-                    <AppText variant="small" color={colors.paper}>
-                      {t('target')}
-                    </AppText>
-                  </View>
-                )}
-              </View>
-            </Pressable>
-          );
-        })}
+        {sorted.map((z) => (
+          <HotspotCard
+            key={z.id}
+            zone={z}
+            me={me}
+            heading={heading}
+            active={z.id === highlight}
+            onPress={() => pick(z)}
+          />
+        ))}
 
         {/* ⚠️ TEST MODE ONLY */}
         {testMode && (
@@ -126,77 +125,285 @@ export function HotspotsList({ zones, me, targetId, testMode, onChoose, onClose,
   );
 }
 
-/**
- * Small overview map, north up, with me in the middle. Distances use a log scale so hotspots
- * 2 km and 200 km away both fit. Icons only (no labels), so nothing can overlap text.
- */
-function Overview({ zones, me, targetId, onChoose }: { zones: Zone[]; me: LatLng; targetId: string | null; onChoose: (z: Zone) => void }) {
-  const { lang } = useI18n();
-  const { width } = useWindowDimensions();
-  const W = Math.min(width - space.lg * 2, 420);
-  const H = 210;
-  const R = H / 2 - 18;
-  const maxKm = Math.max(10, ...zones.map((z) => hotspotDistance(me, z) / 1000));
-  const scale = (km: number) => (R * Math.log10(1 + km)) / Math.log10(1 + maxKm);
-  const at = (z: Zone) => {
-    const r = scale(hotspotDistance(me, z) / 1000);
-    const a = (bearingDeg(me, { latitude: z.lat, longitude: z.lng }) * Math.PI) / 180;
-    return { x: W / 2 + r * Math.sin(a), y: H / 2 - r * Math.cos(a) };
-  };
-  const rings = [1, 10, 100].filter((km) => km <= maxKm * 1.05);
+// ───────────────────────── card ─────────────────────────
+
+function HotspotCard({
+  zone: z,
+  me,
+  heading,
+  active,
+  onPress,
+}: {
+  zone: Zone;
+  me: LatLng;
+  heading: number;
+  active: boolean;
+  onPress: () => void;
+}) {
+  const { t, lang } = useI18n();
+  const on = useSharedValue(active ? 1 : 0);
+  useEffect(() => {
+    on.value = withTiming(active ? 1 : 0, { duration: 220 });
+  }, [active, on]);
+  const base = z.is_special ? colors.goldGlow : colors.paper;
+  const edge = z.is_special ? colors.gold : colors.sandDeep;
+  const card = useAnimatedStyle(() => ({
+    backgroundColor: interpolateColor(on.value, [0, 1], [base, z.is_special ? '#FFD86B' : '#D7F0EE']),
+    borderColor: interpolateColor(on.value, [0, 1], [edge, colors.sunset]),
+  }));
+  const badge = useAnimatedStyle(() => ({ opacity: on.value }));
 
   return (
-    <View style={styles.overview}>
-      <Svg width={W} height={H}>
-        <Rect x={0} y={0} width={W} height={H} rx={16} fill={colors.sand} />
-        {/* dunes */}
-        <Path d={`M0 ${H * 0.78} Q ${W * 0.25} ${H * 0.68} ${W * 0.5} ${H * 0.8} T ${W} ${H * 0.74} V ${H} H 0 Z`} fill={colors.sandDeep} opacity={0.35} />
-        {rings.map((km) => (
-          <G key={km}>
-            <Circle cx={W / 2} cy={H / 2} r={scale(km)} stroke={colors.sandDeep} strokeWidth={1.5} strokeDasharray="4 5" fill="none" />
-            <SvgText x={W / 2 + 4} y={H / 2 - scale(km) - 3} fontSize={10} fill={colors.inkSoft}>
+    <Pressable accessibilityRole="button" onPress={onPress}>
+      <Animated.View style={[styles.row, card]}>
+        <View style={[styles.icon, { backgroundColor: z.is_special ? colors.gold : colors.teal }]}>
+          {z.is_special ? <StarIcon size={20} color={colors.paper} /> : <View style={styles.dot} />}
+        </View>
+        <View style={styles.flex}>
+          <AppText variant="label" color={colors.ink} numberOfLines={1}>
+            {lang === 'ar' ? z.name_ar : z.name_en}
+          </AppText>
+          <AppText variant="small" color={colors.inkSoft} numberOfLines={1}>
+            {z.is_special ? t('hotspotSpecial') : t('hotspotPersonal')}
+          </AppText>
+          <AppText variant="small" color={colors.inkSoft} numberOfLines={1}>
+            {z.is_special ? t('changesIn', { time: timeLeftText(z, t) }) : t('movesIn', { time: timeLeftText(z, t) })}
+          </AppText>
+          {z.is_special && (
+            <View style={styles.odds}>
+              <StarIcon size={12} color={colors.goldDeep} />
+              <AppText variant="small" color={colors.goldDeep}>
+                {t('bestOdds')}
+              </AppText>
+            </View>
+          )}
+        </View>
+        <View style={styles.end}>
+          <View style={styles.distRow}>
+            <DirArrow deg={screenAngle(me, z, heading)} color={z.is_special ? colors.goldDeep : colors.teal} />
+            <AppText variant="label" color={colors.teal}>
+              {formatKm(hotspotDistance(me, z), lang)}
+            </AppText>
+          </View>
+          {/* Always takes its space, only fades in, so the card never changes size. */}
+          <Animated.View style={[styles.targetBadge, badge]}>
+            <AppText variant="small" color={colors.paper}>
+              {t('target')}
+            </AppText>
+          </Animated.View>
+        </View>
+      </Animated.View>
+    </Pressable>
+  );
+}
+
+/** Small pixel arrow pointing where the hotspot is, relative to the camera. */
+function DirArrow({ deg, color }: { deg: number; color: string }) {
+  return (
+    <Svg width={18} height={18} viewBox="0 0 9 9" style={{ transform: [{ rotate: `${deg}deg` }] }}>
+      {/* 9x9 pixel arrow pointing up */}
+      <Rect x={4} y={0} width={1} height={1} fill={color} />
+      <Rect x={3} y={1} width={3} height={1} fill={color} />
+      <Rect x={2} y={2} width={5} height={1} fill={color} />
+      <Rect x={1} y={3} width={7} height={1} fill={color} />
+      <Rect x={3} y={4} width={3} height={5} fill={color} />
+    </Svg>
+  );
+}
+
+// ───────────────────────── radar ─────────────────────────
+
+const CELL = 4; // one radar "pixel", in points
+const RING_KM = [1, 2, 3];
+
+/** Cells (pixel squares) on a circle of radius r around (0,0), each listed once. */
+function pixelCircle(r: number): [number, number][] {
+  const seen = new Set<string>();
+  const out: [number, number][] = [];
+  const steps = Math.max(24, Math.ceil((2 * Math.PI * r) / CELL) * 2);
+  for (let i = 0; i < steps; i++) {
+    const a = (i / steps) * Math.PI * 2;
+    const x = Math.round((r * Math.cos(a)) / CELL), y = Math.round((r * Math.sin(a)) / CELL);
+    const k = `${x},${y}`;
+    if (!seen.has(k)) {
+      seen.add(k);
+      out.push([x, y]);
+    }
+  }
+  return out;
+}
+
+/** A filled pixel disc as one rectangle per row. */
+function pixelDisc(r: number, fill: string, key: string) {
+  const rows = [];
+  for (let y = -Math.floor(r / CELL); y < Math.ceil(r / CELL); y++) {
+    const yc = (y + 0.5) * CELL;
+    const half = Math.floor(Math.sqrt(Math.max(0, r * r - yc * yc)) / CELL) * CELL;
+    if (half > 0) rows.push(<Rect key={`${key}${y}`} x={-half} y={y * CELL} width={half * 2} height={CELL} fill={fill} />);
+  }
+  return rows;
+}
+
+/** The radar's background (desert disc, pixel rings and labels); it never rotates, so it's drawn once. */
+function RadarBase({ size, inner }: { size: number; inner: number }) {
+  const { lang } = useI18n();
+  const R = size / 2;
+  return useMemo(
+    () => (
+      <Svg width={size} height={size}>
+        <G transform={`translate(${R} ${R})`}>
+          {pixelDisc(R, colors.tealDeep, 'b')}
+          {pixelDisc(R - CELL, '#D8B97F', 'e')}
+          {pixelDisc(inner + CELL * 2, colors.sand, 's')}
+          {RING_KM.map((km) =>
+            pixelCircle((inner * km) / 3).map(([x, y], i) => (
+              <Rect key={`r${km}-${i}`} x={x * CELL - CELL / 2} y={y * CELL - CELL / 2} width={CELL} height={CELL} fill={km === 3 ? '#B38F57' : '#C9A872'} />
+            )),
+          )}
+          {RING_KM.map((km) => (
+            <SvgText
+              key={`t${km}`}
+              x={(inner * km) / 3 + 3}
+              y={-3}
+              fontSize={10}
+              fontWeight="bold"
+              fill={colors.inkSoft}>
               {formatKm(km * 1000, lang).replace('.0', '')}
             </SvgText>
-          </G>
-        ))}
-        <SvgText x={W / 2} y={13} fontSize={11} fontWeight="bold" fill={colors.teal} textAnchor="middle">
-          N
-        </SvgText>
-        {zones.map((z) => {
-          const p = at(z);
-          const target = z.id === targetId;
-          return (
-            <G key={z.id} onPress={() => onChoose(z)}>
-              {target && <Circle cx={p.x} cy={p.y} r={14} fill="none" stroke={colors.sunset} strokeWidth={3} />}
-              {z.is_special ? (
-                <Path
-                  d={star(p.x, p.y, 9, 4)}
-                  fill={colors.gold}
-                  stroke={colors.goldDeep}
-                  strokeWidth={1.5}
-                />
-              ) : (
-                <Circle cx={p.x} cy={p.y} r={7} fill={colors.teal} stroke={colors.paper} strokeWidth={2} />
-              )}
-              <Circle cx={p.x} cy={p.y} r={18} fill="transparent" />
-            </G>
-          );
-        })}
-        {/* me */}
-        <Circle cx={W / 2} cy={H / 2} r={8} fill={colors.sunset} stroke={colors.paper} strokeWidth={2.5} />
+          ))}
+        </G>
       </Svg>
+    ),
+    [size, inner, R, lang],
+  );
+}
+
+function Radar({
+  zones,
+  me,
+  heading,
+  highlightId,
+  onPick,
+}: {
+  zones: Zone[];
+  me: LatLng;
+  heading: number;
+  highlightId: string | null;
+  onPick: (z: Zone) => void;
+}) {
+  const { lang } = useI18n();
+  const { width } = useWindowDimensions();
+  const size = Math.floor(Math.min(width - space.lg * 2, 300) / (CELL * 2)) * CELL * 2;
+  const R = size / 2;
+  const inner = R - 34; // the 3 km ring; the band outside it is for far-away specials
+  const at = (deg: number, r: number) => {
+    const a = (deg * Math.PI) / 180;
+    return { x: R + r * Math.sin(a), y: R - r * Math.cos(a) };
+  };
+
+  const personal = zones.filter((z) => !z.is_special);
+  const specials = zones.filter((z) => z.is_special);
+
+  // Special labels sit just inside the edge; ones pointing the same way step inwards.
+  const placed: { x: number; y: number }[] = [];
+  const specialSpots: { z: Zone; star: { x: number; y: number }; lab: { x: number; y: number } }[] = [];
+  let prevDeg = -999;
+  for (const z of [...specials].sort((a, b) => screenAngle(me, a, heading) - screenAngle(me, b, heading))) {
+    // Places in almost the same direction (e.g. Liwa and Mezaira'a) are spread a little
+    // along the rim so both stars can be seen and tapped.
+    const deg = Math.max(screenAngle(me, z, heading), prevDeg + 11);
+    prevDeg = deg;
+    const star = at(deg, R - 13);
+    let lab = at(deg, R - 44);
+    for (let i = 1; i <= 4 && placed.some((p) => Math.abs(p.y - lab.y) < 18 && Math.abs(p.x - lab.x) < 108); i++) {
+      lab = at(deg, R - 44 - i * 18);
+    }
+    placed.push(lab);
+    specialSpots.push({ z, star, lab });
+  }
+
+  const north = at(-heading, R - 13);
+
+  return (
+    <View style={[styles.radar, { width: size, height: size }]}>
+      <RadarBase size={size} inner={inner} />
+
+      {/* N marker on the rim */}
+      <View pointerEvents="none" style={[styles.north, { left: north.x - 9, top: north.y - 9 }]}>
+        <AppText variant="small" color={colors.paper} align="center" style={styles.northText}>
+          {lang === 'ar' ? 'ش' : 'N'}
+        </AppText>
+      </View>
+
+      {/* Personal hotspots: teal pixel dots at their real direction and distance. */}
+      {personal.map((z) => {
+        const p = at(screenAngle(me, z, heading), Math.min(hotspotDistance(me, z) / 3000, 1.12) * inner);
+        return (
+          <Marker key={z.id} x={p.x} y={p.y} pulse={z.id === highlightId} onPress={() => onPick(z)}>
+            <View style={styles.pixelDot}>
+              <View style={styles.pixelDotCore} />
+            </View>
+          </Marker>
+        );
+      })}
+
+      {/* Al Dhafra specials: too far to fit, so gold stars on the rim pointing their way. */}
+      {specialSpots.map(({ z, star, lab }) => (
+        <View key={z.id} style={StyleSheet.absoluteFill} pointerEvents="box-none">
+          <View
+            pointerEvents="none"
+            style={[styles.specialLabel, { left: Math.max(2, Math.min(size - 110, lab.x - 54)), top: lab.y - 9 }]}>
+            <AppText variant="small" color={colors.goldDeep} align="center" numberOfLines={1} style={styles.specialText}>
+              {`${(lang === 'ar' ? z.name_ar : z.name_en).split(' ')[0]} ${formatKm(hotspotDistance(me, z), lang).replace(/\.\d/, '')}`}
+            </AppText>
+          </View>
+          <Marker x={star.x} y={star.y} pulse={z.id === highlightId} onPress={() => onPick(z)}>
+            <PixelStar />
+          </Marker>
+        </View>
+      ))}
+
+      {/* Me, in the middle */}
+      <View pointerEvents="none" style={[styles.me, { left: R - 9, top: R - 22 }]}>
+        <GuardianFigure size={18} />
+      </View>
     </View>
   );
 }
 
-function star(cx: number, cy: number, outer: number, inner: number) {
-  let d = '';
-  for (let i = 0; i < 10; i++) {
-    const r = i % 2 ? inner : outer;
-    const a = (Math.PI / 5) * i - Math.PI / 2;
-    d += `${i ? 'L' : 'M'}${(cx + r * Math.cos(a)).toFixed(1)} ${(cy + r * Math.sin(a)).toFixed(1)}`;
-  }
-  return `${d}Z`;
+/** A tappable radar icon; the target gets a pulsing ring. */
+function Marker({ x, y, pulse, onPress, children }: { x: number; y: number; pulse: boolean; onPress: () => void; children: React.ReactNode }) {
+  return (
+    <View style={[styles.marker, { left: x - 15, top: y - 15 }]}>
+      {pulse && <PulseRing />}
+      <Pressable accessibilityRole="button" onPress={onPress} hitSlop={8} style={styles.markerHit}>
+        {children}
+      </Pressable>
+    </View>
+  );
+}
+
+function PulseRing() {
+  const s = useSharedValue(0);
+  useEffect(() => {
+    s.value = withRepeat(withTiming(1, { duration: 900 }), -1, false);
+  }, [s]);
+  const style = useAnimatedStyle(() => ({ transform: [{ scale: 0.7 + s.value * 0.9 }], opacity: 1 - s.value }));
+  return <Animated.View pointerEvents="none" style={[styles.pulse, style]} />;
+}
+
+/** 7x7 pixel star. */
+function PixelStar() {
+  const rows = ['...#...', '..###..', '#######', '.#####.', '..###..', '.##.##.', '.#...#.'];
+  return (
+    <Svg width={21} height={21} viewBox="0 0 7 7">
+      {rows.flatMap((row, y) =>
+        [...row].map((c, x) =>
+          c === '#' ? <Rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} fill={y < 3 ? '#FFE49A' : colors.gold} /> : null,
+        ),
+      )}
+    </Svg>
+  );
 }
 
 const styles = StyleSheet.create({
@@ -212,7 +419,48 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   body: { paddingHorizontal: space.lg, gap: space.md },
-  overview: { alignItems: 'center' },
+  radar: { alignSelf: 'center' },
+  north: {
+    position: 'absolute',
+    width: 18,
+    height: 18,
+    backgroundColor: colors.teal,
+    borderWidth: 2,
+    borderColor: colors.tealDeep,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  northText: { fontSize: 10, lineHeight: 12, fontWeight: '800' },
+  me: { position: 'absolute' },
+  marker: { position: 'absolute', width: 30, height: 30, alignItems: 'center', justifyContent: 'center' },
+  markerHit: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center' },
+  pulse: {
+    position: 'absolute',
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    borderWidth: 3,
+    borderColor: colors.sunset,
+  },
+  pixelDot: {
+    width: 14,
+    height: 14,
+    backgroundColor: colors.tealDeep,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pixelDotCore: { width: 8, height: 8, backgroundColor: '#3FC1BC' },
+  specialLabel: {
+    position: 'absolute',
+    width: 108,
+    height: 18,
+    borderRadius: 4,
+    backgroundColor: 'rgba(255,249,236,0.92)',
+    borderWidth: 1,
+    borderColor: colors.gold,
+    justifyContent: 'center',
+  },
+  specialText: { fontSize: 10, lineHeight: 13, fontWeight: '700' },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -221,14 +469,19 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     borderWidth: 2,
   },
-  rowPersonal: { backgroundColor: colors.paper, borderColor: colors.sandDeep },
-  rowSpecial: { backgroundColor: colors.goldGlow, borderColor: colors.gold },
-  rowTarget: { borderColor: colors.sunset, borderWidth: 3 },
-  pressed: { transform: [{ scale: 0.98 }] },
   icon: { width: 40, height: 40, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
   dot: { width: 12, height: 12, borderRadius: 6, backgroundColor: colors.paper },
   odds: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
-  end: { alignItems: 'flex-end', gap: 4 },
+  end: { alignItems: 'flex-end', gap: 4, minWidth: 84 },
+  distRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   targetBadge: { backgroundColor: colors.sunset, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 1 },
-  test: { gap: space.sm, marginTop: space.md, padding: space.md, borderRadius: radius.lg, borderWidth: 2, borderColor: colors.gold, borderStyle: 'dashed' },
+  test: {
+    gap: space.sm,
+    marginTop: space.md,
+    padding: space.md,
+    borderRadius: radius.lg,
+    borderWidth: 2,
+    borderColor: colors.gold,
+    borderStyle: 'dashed',
+  },
 });

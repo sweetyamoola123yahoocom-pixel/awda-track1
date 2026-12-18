@@ -355,7 +355,9 @@
           if (map[h]) map[h].disable();
         },
       );
+      setupGestures();
     }
+    requestAnimationFrame(cameraFrame);
     if (window.DG_PENDING) window.DG_PENDING.forEach(receive);
     window.DG_PENDING = null;
   }
@@ -807,8 +809,136 @@
     placeLabels();
   }
 
-  function setPlayer(m) {
-    playerAt = m.at; // the app draws the guardian itself; the page only needs where he stands
+
+  // ───────────────────────── game camera: follow + finger orbit + small pinch zoom ─────────────────────────
+  // The page owns the camera's bearing and zoom (so turning it with a finger has no delay) and
+  // smoothly follows the player's position sent by the app. It reports the bearing back.
+  var BASE_ZOOM = INIT.zoom || 16.2;
+  var ZOOM_RANGE = INIT.zoomRange || 0.5;
+  var DEG_PER_PX = INIT.degPerPoint || 0.35;
+  var cam = { center: null, bearing: INIT.bearing || 0, zoom: BASE_ZOOM, padTop: 0 };
+  var goal = { center: null, bearing: cam.bearing, zoom: cam.zoom };
+  var fingers = {}; // pointerId -> {x, y}
+  var pinchDist = 0;
+  var turning = false;
+  var lastReported = null;
+
+  function norm(d) {
+    return ((d % 360) + 360) % 360;
+  }
+  function diff(a, b) {
+    return ((a - b + 540) % 360) - 180;
+  }
+
+  function reportBearing() {
+    if (lastReported != null && Math.abs(diff(cam.bearing, lastReported)) < 0.7) return;
+    lastReported = cam.bearing;
+    post({ type: 'bearing', deg: cam.bearing });
+  }
+
+  function cameraFrame() {
+    requestAnimationFrame(cameraFrame);
+    if (!map || !goal.center) return;
+    if (!cam.center) cam.center = goal.center.slice();
+    var k = 0.12; // follow smoothing per frame
+    var moved = false;
+    var dx = goal.center[0] - cam.center[0], dy = goal.center[1] - cam.center[1];
+    if (Math.abs(dx) > 1e-8 || Math.abs(dy) > 1e-8) {
+      cam.center = [cam.center[0] + dx * k, cam.center[1] + dy * k];
+      moved = true;
+    }
+    var db = diff(goal.bearing, cam.bearing);
+    if (Math.abs(db) > 0.05) {
+      cam.bearing = norm(cam.bearing + (turning ? db : db * 0.2));
+      moved = true;
+    }
+    var dz = goal.zoom - cam.zoom;
+    if (Math.abs(dz) > 0.002) {
+      cam.zoom += turning ? dz : dz * 0.2;
+      moved = true;
+    }
+    if (!moved) return;
+    map.jumpTo({
+      center: cam.center,
+      bearing: cam.bearing,
+      zoom: cam.zoom,
+      pitch: INIT.pitch || 55,
+      padding: { top: cam.padTop, bottom: 0, left: 0, right: 0 },
+    });
+    reportBearing();
+  }
+
+  function playerPoint() {
+    return playerAt ? map.project(playerAt) : { x: map.getContainer().clientWidth / 2, y: map.getContainer().clientHeight / 2 };
+  }
+
+  function setupGestures() {
+    var el = map.getCanvasContainer();
+    el.style.touchAction = 'none';
+    function pts() {
+      return Object.keys(fingers).map(function (k) {
+        return fingers[k];
+      });
+    }
+    el.addEventListener('pointerdown', function (e) {
+      fingers[e.pointerId] = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY };
+      var p = pts();
+      if (p.length === 2) pinchDist = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
+    });
+    el.addEventListener('pointermove', function (e) {
+      var f = fingers[e.pointerId];
+      if (!f) return;
+      var prev = { x: f.x, y: f.y };
+      f.x = e.clientX;
+      f.y = e.clientY;
+      var p = pts();
+      if (p.length === 1) {
+        if (!turning && Math.hypot(f.x - f.sx, f.y - f.sy) < 8) return; // still a tap
+        turning = true;
+        var c = playerPoint();
+        var r = Math.hypot(f.x - c.x, f.y - c.y);
+        var d;
+        if (r < 60) d = -(f.x - prev.x) * DEG_PER_PX;
+        else d = -diff((Math.atan2(f.y - c.y, f.x - c.x) * 180) / Math.PI, (Math.atan2(prev.y - c.y, prev.x - c.x) * 180) / Math.PI);
+        goal.bearing = norm(goal.bearing + d);
+      } else if (p.length === 2) {
+        turning = true;
+        var dist = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
+        if (pinchDist > 0 && dist > 0) {
+          var z = goal.zoom + Math.log2(dist / pinchDist);
+          goal.zoom = Math.max(BASE_ZOOM - ZOOM_RANGE, Math.min(BASE_ZOOM + ZOOM_RANGE, z));
+        }
+        pinchDist = dist;
+      }
+      e.preventDefault();
+    });
+    function up(e) {
+      delete fingers[e.pointerId];
+      var p = pts();
+      if (p.length < 2) pinchDist = 0;
+      if (p.length === 0) setTimeout(function () {
+        turning = false;
+      }, 0);
+    }
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+    // Desktop test page: mouse wheel zooms within the same small range.
+    el.addEventListener(
+      'wheel',
+      function (e) {
+        e.preventDefault();
+        goal.zoom = Math.max(BASE_ZOOM - ZOOM_RANGE, Math.min(BASE_ZOOM + ZOOM_RANGE, goal.zoom - e.deltaY * 0.002));
+      },
+      { passive: false },
+    );
+    // A drag must not count as a tap on the map or a label.
+    el.addEventListener(
+      'click',
+      function (e) {
+        if (turning) e.stopPropagation();
+      },
+      true,
+    );
   }
 
   // ───────────────────────── messages from the app ─────────────────────────
@@ -817,22 +947,15 @@
       (window.DG_PENDING = window.DG_PENDING || []).push(m);
       return;
     }
-    if (m.type === 'camera') {
-      map.easeTo({
-        center: m.center,
-        bearing: m.bearing,
-        pitch: closePitch(m.zoom != null ? m.zoom : map.getZoom(), m.pitch != null ? m.pitch : map.getPitch()),
-        zoom: m.zoom,
-        padding: { top: m.padTop || 0, bottom: 0, left: 0, right: 0 },
-        duration: m.duration,
-        easing: function (t) {
-          return t;
-        },
-      });
+    if (m.type === 'follow') {
+      goal.center = m.center;
+      playerAt = m.center;
+      cam.padTop = m.padTop || 0;
+    } else if (m.type === 'reset') {
+      goal.bearing = INIT.bearing || 0;
+      goal.zoom = BASE_ZOOM;
     } else if (m.type === 'data') {
       setData(m);
-    } else if (m.type === 'player') {
-      setPlayer(m);
     }
   }
   window.DG = {

@@ -10,7 +10,7 @@ import { AppText } from '@/components/app-text';
 import { DuneScene } from '@/components/art/dune-scene';
 import { SpotGlyph } from '@/components/art/spot-pin';
 import { GameButton } from '@/components/game-button';
-import { GearIcon, PawIcon } from '@/components/icons';
+import { CompassIcon, GearIcon, PawIcon } from '@/components/icons';
 import { Screen } from '@/components/screen';
 import { useI18n } from '@/i18n';
 import { NAV_CAMERA, type Motion } from '@/lib/nav-camera';
@@ -19,7 +19,7 @@ import { loadHotspots, loadReports, msLeft, type Report, type Zone } from '@/lib
 import { colors, radius, space } from '@/theme';
 import type { LatLng } from '@/utils/geo';
 
-import { GameMap } from './game-map';
+import { GameMap, type GameMapHandle } from './game-map';
 import { HotspotsList } from './hotspots-list';
 import { TargetNav } from './target-nav';
 import { ZoneSheet, type Selection } from './zone-sheet';
@@ -32,6 +32,7 @@ export function MapScreen() {
   const insets = useSafeAreaInsets();
   const testMode = useTestMode();
   const screen = useWindowDimensions();
+  const mapRef = useRef<GameMapHandle>(null);
 
   const [permission, requestPermission] = Location.useForegroundPermissions();
   const [me, setMe] = useState<LatLng | null>(null);
@@ -276,6 +277,7 @@ export function MapScreen() {
   return (
     <Screen>
       <GameMap
+        ref={mapRef}
         me={me}
         motion={motion}
         zones={zones}
@@ -354,6 +356,10 @@ export function MapScreen() {
           <AppText variant="small" color={colors.goldDeep} align="center" style={styles.sideLabel}>
             {t('hotspots')}
           </AppText>
+          <View style={styles.sideGap} />
+          <RoundButton label={t('recenter')} onPress={() => mapRef.current?.resetCamera()} tone="sand">
+            <CompassIcon color={colors.teal} />
+          </RoundButton>
         </View>
       )}
 
@@ -385,6 +391,7 @@ export function MapScreen() {
         <HotspotsList
           zones={zones}
           me={me}
+          heading={heading}
           targetId={target?.id ?? null}
           testMode={testMode}
           onChoose={chooseTarget}
@@ -546,6 +553,7 @@ const styles = StyleSheet.create({
     ...shadow,
   },
   side: { position: 'absolute', end: space.lg, alignItems: 'center', gap: 2 },
+  sideGap: { height: space.sm },
   sideLabel: {
     backgroundColor: colors.goldGlow,
     borderRadius: radius.pill,

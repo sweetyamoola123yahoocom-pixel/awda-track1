@@ -5,8 +5,8 @@ import type { Motion } from '@/lib/nav-camera';
 import type { Report, Zone } from '@/lib/zones';
 import type { LatLng } from '@/utils/geo';
 
-/** The camera is locked on the player, so the map has no camera actions left to offer. */
-export type GameMapHandle = Record<string, never>;
+/** The camera stays on the player; the only action is putting it back to its start angle and zoom. */
+export type GameMapHandle = { resetCamera: () => void };
 
 export type GameMapProps = {
   ref?: Ref<GameMapHandle>;
@@ -20,7 +20,7 @@ export type GameMapProps = {
   onSelectZone: (z: Zone) => void;
   onSelectReport: (r: Report) => void;
   onPressMap: () => void;
-  /** The camera's heading in degrees (0 = north up), when it changes. */
+  /** The camera's bearing in degrees (0 = north up) whenever the player turns it. */
   onHeading: (deg: number) => void;
 };
 

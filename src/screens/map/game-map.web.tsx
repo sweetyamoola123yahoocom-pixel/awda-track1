@@ -4,7 +4,7 @@ import 'leaflet/dist/leaflet.css';
 import './web-map.css';
 
 import L from 'leaflet';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useImperativeHandle, useMemo, useState } from 'react';
 import { Circle, MapContainer, Marker, TileLayer, useMapEvents } from 'react-leaflet';
 
 import { useI18n } from '@/i18n';
@@ -24,6 +24,7 @@ const esc = (s: string) =>
 
 
 export function GameMap({
+  ref,
   me,
   motion,
   zones,
@@ -38,7 +39,8 @@ export function GameMap({
   const { t, lang } = useI18n();
   const [map, setMap] = useState<L.Map | null>(null);
 
-  // Browsers have no compass here: the map is north-up, and locked on the player.
+  // In browsers the map is flat, north-up and locked on the player: nothing to reset.
+  useImperativeHandle(ref, () => ({ resetCamera: () => {} }), []);
   useEffect(() => onHeading(0), [onHeading]);
   useEffect(() => {
     if (map) map.setView([me.latitude, me.longitude], FOLLOW_ZOOM);
