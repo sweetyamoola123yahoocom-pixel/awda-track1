@@ -18,12 +18,15 @@ import Svg, { Circle, Defs, G, Path, RadialGradient, Stop } from 'react-native-s
 
 import { AppText } from '@/components/app-text';
 import { AnimalArt } from '@/components/art/animal-art';
+import { PetSprite } from '@/components/art/pet-sprite';
 import { GameButton } from '@/components/game-button';
 import { StarIcon } from '@/components/icons';
+import { PetGrew } from '@/components/pet-grew';
 import { Screen } from '@/components/screen';
 import { useI18n } from '@/i18n';
 import type { StringKey } from '@/i18n/strings';
 import { animalById } from '@/lib/animals';
+import type { PetXp } from '@/lib/pets';
 import { colors, radius, rarityColors, space, type Rarity } from '@/theme';
 
 type Props = {
@@ -31,6 +34,8 @@ type Props = {
   rarity: Rarity;
   /** Shown as a small chip, e.g. "Zone bonus". */
   bonusLabel?: string | null;
+  /** XP the equipped pet got for this cleanup. */
+  pet?: PetXp | null;
   onCollection: () => void;
   onDone: () => void;
 };
@@ -44,12 +49,20 @@ const RARITY_LABEL: Record<Rarity, StringKey> = {
 const SHAKE_MS = 1500;
 
 /** Three beats: a sand orb wobbles → bursts into rays in the rarity colour → the animal springs in. */
-export function AnimalReveal({ species, rarity, bonusLabel, onCollection, onDone }: Props) {
+export function AnimalReveal({ species, rarity, bonusLabel, pet, onCollection, onDone }: Props) {
   const { t, lang } = useI18n();
   const insets = useSafeAreaInsets();
   const animal = animalById(species);
   const tint = rarityColors[rarity].main;
   const [revealed, setRevealed] = useState(false);
+  const [showGrew, setShowGrew] = useState(false);
+
+  // If the pet reached a new stage, celebrate a moment after the reveal.
+  useEffect(() => {
+    if (!revealed || !pet?.grew) return;
+    const id = setTimeout(() => setShowGrew(true), 1800);
+    return () => clearTimeout(id);
+  }, [revealed, pet?.grew]);
 
   const wobble = useSharedValue(0);
   const orb = useSharedValue(1);
@@ -145,6 +158,7 @@ export function AnimalReveal({ species, rarity, bonusLabel, onCollection, onDone
                 </AppText>
               </Animated.View>
             )}
+            {!!pet && <XpChip pet={pet} />}
             {!!fact && (
               <Animated.View entering={FadeInDown.delay(400).springify()} style={styles.fact}>
                 <AppText variant="label" color={colors.teal}>
@@ -160,7 +174,30 @@ export function AnimalReveal({ species, rarity, bonusLabel, onCollection, onDone
           </Animated.View>
         </>
       )}
+      {showGrew && pet && (
+        <PetGrew species={pet.species} from={pet.stage_before} to={pet.stage} onClose={() => setShowGrew(false)} />
+      )}
     </Screen>
+  );
+}
+
+function XpChip({ pet }: { pet: PetXp }) {
+  const { t, lang } = useI18n();
+  const animal = animalById(pet.species);
+  const name = animal ? (lang === 'ar' ? animal.name_ar : animal.name_en) : pet.species;
+  return (
+    <Animated.View entering={ZoomIn.delay(350).springify().damping(10)} style={styles.xp}>
+      <PetSprite species={pet.species} stage={pet.stage} size={44} />
+      <View>
+        <AppText variant="heading" color={colors.goldDeep}>
+          {t('xpGained', { xp: pet.xp_gained })}
+        </AppText>
+        <AppText variant="small" color={colors.ink}>
+          {t('xpFor', { animal: name, level: pet.level })}
+          {pet.multiplier === 3 ? ` · ${t('xpBonusSpecial')}` : pet.multiplier === 2 ? ` · ${t('xpBonusZone')}` : ''}
+        </AppText>
+      </View>
+    </Animated.View>
   );
 }
 
@@ -232,4 +269,13 @@ const styles = StyleSheet.create({
     gap: space.xs,
   },
   actions: { gap: space.md },
+  xp: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    backgroundColor: colors.goldGlow,
+    borderRadius: radius.lg,
+    paddingHorizontal: space.md,
+    paddingVertical: space.xs,
+  },
 });

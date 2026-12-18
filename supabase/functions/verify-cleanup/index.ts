@@ -18,6 +18,15 @@ const MAX_GAP_MS = 15 * 60 * 1000; // BEFORE → AFTER
 const MAX_AGE_MS = 30 * 60 * 1000; // BEFORE upload → now
 const SPECIAL_COOLDOWN_MS = 12 * 60 * 60 * 1000; // special-zone odds once per zone per player per 12 h
 const REPORT_CLEAR_RADIUS_M = 100; // a passed cleanup clears reported litter this close
+const DAILY_ATTEMPT_LIMIT = 10; // finished cleanup attempts (pass or fail) per player per UAE day
+const PET_XP_BASE = 10; // XP for the equipped pet per verified cleanup: x2 in your zone, x3 in an Al Dhafra zone
+const UAE_OFFSET_MS = 4 * 60 * 60 * 1000; // UAE time is UTC+4 all year
+
+/** Midnight today in UAE time, as an ISO timestamp. */
+function startOfUaeDay(): string {
+  const day = 24 * 60 * 60 * 1000;
+  return new Date(Math.floor((Date.now() + UAE_OFFSET_MS) / day) * day - UAE_OFFSET_MS).toISOString();
+}
 
 type AiResult = {
   before_has_litter: boolean;
@@ -110,6 +119,16 @@ Deno.serve(async (req) => {
   const own = `${user.id}/`;
   if (!beforePath.startsWith(own) || !afterPath.startsWith(own) || beforePath === afterPath) {
     return json({ error: 'bad_request' }, 400);
+  }
+
+  // Daily limit, counted on the server from recorded attempts.
+  const { count: todayCount } = await admin
+    .from('cleanups')
+    .select('id', { count: 'exact', head: true })
+    .eq('user_id', user.id)
+    .gte('created_at', startOfUaeDay());
+  if ((todayCount ?? 0) >= DAILY_ATTEMPT_LIMIT) {
+    return json({ error: 'daily_limit', limit: DAILY_ATTEMPT_LIMIT }, 429);
   }
 
   // Which zone is the player in? (their own active zones + special zones)
@@ -255,6 +274,14 @@ Deno.serve(async (req) => {
   });
   if (animalError) console.error('saving animal failed', animalError);
 
+  // XP for the equipped pet (the first rescued animal is equipped automatically).
+  const xpMultiplier = zone ? (zone.is_special ? 3 : 2) : 1;
+  const { data: pet, error: petError } = await admin.rpc('award_pet_xp', {
+    p_user: user.id,
+    p_amount: PET_XP_BASE * xpMultiplier,
+  });
+  if (petError) console.error('awarding pet XP failed', petError);
+
   return json({
     status: 'passed',
     reason_en: reasonEn,
@@ -265,6 +292,7 @@ Deno.serve(async (req) => {
     tier,
     zone: zone ? { id: zone.id, name_en: zone.name_en, name_ar: zone.name_ar, is_special: zone.is_special } : null,
     animal,
+    pet: pet ? { ...pet, multiplier: xpMultiplier } : null,
     ai,
   });
 });

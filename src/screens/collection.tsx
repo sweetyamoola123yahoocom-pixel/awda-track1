@@ -1,21 +1,35 @@
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '@/components/app-text';
-import { AnimalArt } from '@/components/art/animal-art';
+import { PetSprite } from '@/components/art/pet-sprite';
 import { GameButton } from '@/components/game-button';
 import { BackIcon, StarIcon } from '@/components/icons';
+import { PetGrew } from '@/components/pet-grew';
 import { Screen } from '@/components/screen';
 import { useI18n } from '@/i18n';
 import type { StringKey } from '@/i18n/strings';
-import { ANIMALS, type Animal } from '@/lib/animals';
+import { ANIMALS, animalById, type Animal, type SpeciesId } from '@/lib/animals';
+import {
+  addTestXp,
+  equipPet,
+  levelProgress,
+  loadPets,
+  serverAllowsTestMode,
+  STAGE_LABEL,
+  stageOf,
+  XP_PER_LEVEL,
+  type Pet,
+  type PetXp,
+} from '@/lib/pets';
+import { useTestMode } from '@/lib/settings';
 import { supabase } from '@/lib/supabase';
 import { colors, radius, rarityColors, space, type Rarity } from '@/theme';
 
-type Stats = { counts: Record<string, number>; rescued: number; cleanups: number };
+type Stats = { counts: Record<string, number>; rescued: number; cleanups: number; pets: Record<string, Pet> };
 
 const RARITY_LABEL: Record<Rarity, StringKey> = {
   common: 'rarityCommon',
@@ -28,15 +42,21 @@ const SORTED = [...ANIMALS].sort(
 );
 
 async function loadStats(): Promise<Stats> {
-  const [animals, cleanups] = await Promise.all([
+  const [animals, cleanups, pets] = await Promise.all([
     supabase.from('rescued_animals').select('species'),
     supabase.from('cleanups').select('id', { count: 'exact', head: true }).eq('status', 'passed'),
+    loadPets(),
   ]);
   if (animals.error) throw animals.error;
   if (cleanups.error) throw cleanups.error;
   const counts: Record<string, number> = {};
   for (const r of animals.data ?? []) counts[r.species] = (counts[r.species] ?? 0) + 1;
-  return { counts, rescued: animals.data?.length ?? 0, cleanups: cleanups.count ?? 0 };
+  return {
+    counts,
+    rescued: animals.data?.length ?? 0,
+    cleanups: cleanups.count ?? 0,
+    pets: Object.fromEntries(pets.map((p) => [p.species, p])),
+  };
 }
 
 export function CollectionScreen() {
@@ -44,6 +64,20 @@ export function CollectionScreen() {
   const insets = useSafeAreaInsets();
   const [stats, setStats] = useState<Stats | null>(null);
   const [failed, setFailed] = useState(false);
+  const [grew, setGrew] = useState<PetXp | null>(null);
+  const [busy, setBusy] = useState(false);
+  // ⚠️ TEST MODE — the +50 XP button exists only when test mode is on here AND on the server.
+  const testModeOn = useTestMode();
+  const [serverTestMode, setServerTestMode] = useState(false);
+  const testAllowed = testModeOn && serverTestMode;
+  useEffect(() => {
+    if (!testModeOn) return;
+    let live = true;
+    serverAllowsTestMode().then((ok) => live && setServerTestMode(ok));
+    return () => {
+      live = false;
+    };
+  }, [testModeOn]);
 
   const load = useCallback(() => {
     setFailed(false);
@@ -54,6 +88,29 @@ export function CollectionScreen() {
   useFocusEffect(load);
 
   const found = stats ? ANIMALS.filter((a) => (stats.counts[a.id] ?? 0) > 0).length : 0;
+  const equippedPet = stats ? Object.values(stats.pets).find((p) => p.equipped) ?? null : null;
+
+  async function onEquip(species: SpeciesId) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await equipPet(species);
+      setStats(await loadStats());
+    } catch {
+      // keep the old state; the next visit reloads
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onTestXp() {
+    if (busy) return;
+    setBusy(true);
+    const result = await addTestXp();
+    if (result?.grew) setGrew(result);
+    await loadStats().then(setStats).catch(() => {});
+    setBusy(false);
+  }
 
   return (
     <Screen>
@@ -97,6 +154,10 @@ export function CollectionScreen() {
             </View>
           </View>
 
+          {equippedPet && (
+            <EquippedCard pet={equippedPet} showTestButton={testAllowed} busy={busy} onTestXp={onTestXp} />
+          )}
+
           {stats.rescued === 0 && (
             <AppText variant="small" color={colors.inkSoft} align="center">
               {t('collectionHint')}
@@ -105,11 +166,20 @@ export function CollectionScreen() {
 
           <View style={styles.grid}>
             {SORTED.map((a, i) => (
-              <AnimalCard key={a.id} animal={a} count={stats.counts[a.id] ?? 0} index={i} />
+              <AnimalCard
+                key={a.id}
+                animal={a}
+                count={stats.counts[a.id] ?? 0}
+                pet={stats.pets[a.id] ?? null}
+                index={i}
+                busy={busy}
+                onEquip={() => onEquip(a.id)}
+              />
             ))}
           </View>
         </ScrollView>
       )}
+      {grew && <PetGrew species={grew.species} from={grew.stage_before} to={grew.stage} onClose={() => setGrew(null)} />}
     </Screen>
   );
 }
@@ -127,16 +197,88 @@ function Stat({ value, label }: { value: number; label: string }) {
   );
 }
 
-function AnimalCard({ animal, count, index }: { animal: Animal; count: number; index: number }) {
+function XpBar({ pet, height = 8 }: { pet: Pet; height?: number }) {
+  const p = levelProgress(pet);
+  return (
+    <View style={[styles.xpTrack, { height }]}>
+      <View style={[styles.xpFill, { width: `${p == null ? 100 : (p / XP_PER_LEVEL) * 100}%` }]} />
+    </View>
+  );
+}
+
+function EquippedCard({
+  pet,
+  showTestButton,
+  busy,
+  onTestXp,
+}: {
+  pet: Pet;
+  showTestButton: boolean;
+  busy: boolean;
+  onTestXp: () => void;
+}) {
+  const { t, lang } = useI18n();
+  const animal = animalById(pet.species);
+  const stage = stageOf(pet.level);
+  const p = levelProgress(pet);
+  return (
+    <View style={styles.equippedCard}>
+      <View style={styles.equippedRow}>
+        <View style={styles.equippedArt}>
+          <PetSprite species={pet.species} stage={stage} size={112} />
+        </View>
+        <View style={styles.flex}>
+          <AppText variant="label" color={colors.goldDeep}>
+            {t('equipped')}
+          </AppText>
+          <AppText variant="heading" color={colors.ink} numberOfLines={1}>
+            {animal ? (lang === 'ar' ? animal.name_ar : animal.name_en) : pet.species}
+          </AppText>
+          <AppText variant="small" color={colors.inkSoft}>
+            {t('petLevel', { level: pet.level })} · {t(STAGE_LABEL[stage])}
+          </AppText>
+          <XpBar pet={pet} height={12} />
+          <AppText variant="small" color={colors.inkSoft}>
+            {p == null ? t('petMaxLevel') : t('petXp', { xp: p, next: XP_PER_LEVEL })}
+          </AppText>
+        </View>
+      </View>
+      <AppText variant="small" color={colors.inkSoft}>
+        {t('equippedHint')}
+      </AppText>
+      {showTestButton && (
+        <GameButton label={t('testAddXp')} tone="sand" size="md" loading={busy} onPress={onTestXp} />
+      )}
+    </View>
+  );
+}
+
+function AnimalCard({
+  animal,
+  count,
+  pet,
+  index,
+  busy,
+  onEquip,
+}: {
+  animal: Animal;
+  count: number;
+  pet: Pet | null;
+  index: number;
+  busy: boolean;
+  onEquip: () => void;
+}) {
   const { t, lang } = useI18n();
   const owned = count > 0;
+  const level = pet?.level ?? 1;
+  const stage = stageOf(level);
   const tint = rarityColors[animal.rarity].main;
   return (
     <Animated.View
       entering={FadeInDown.delay(60 * index).springify()}
       style={[styles.card, owned ? { borderColor: tint } : styles.cardLocked]}>
       <View style={[styles.cardArt, { backgroundColor: owned ? colors.paper : colors.sandDeep }]}>
-        <AnimalArt species={animal.id} size={104} silhouette={!owned} />
+        <PetSprite species={animal.id} stage={stage} size={104} silhouette={!owned} />
         {owned && (
           <View style={[styles.count, { backgroundColor: tint }]}>
             <AppText variant="label" color={colors.paper}>
@@ -157,6 +299,32 @@ function AnimalCard({ animal, count, index }: { animal: Animal; count: number; i
       <AppText variant="small" color={colors.inkSoft} align="center">
         {animal.habitat === 'shore' ? t('habitatShoreShort') : t('habitatDesert')}
       </AppText>
+      {owned && pet && (
+        <View style={styles.petInfo}>
+          <AppText variant="small" color={colors.teal} align="center">
+            {t('petLevel', { level })} · {t(STAGE_LABEL[stage])}
+          </AppText>
+          <XpBar pet={pet} />
+          {pet.equipped ? (
+            <View style={styles.equippedBadge}>
+              <StarIcon size={12} color={colors.goldDeep} />
+              <AppText variant="label" color={colors.goldDeep}>
+                {t('equipped')}
+              </AppText>
+            </View>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              onPress={onEquip}
+              disabled={busy}
+              style={({ pressed }) => [styles.equipButton, (pressed || busy) && styles.pressed]}>
+              <AppText variant="label" color={colors.paper}>
+                {t('equip')}
+              </AppText>
+            </Pressable>
+          )}
+        </View>
+      )}
     </Animated.View>
   );
 }
@@ -212,4 +380,35 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.sm,
   },
   cardFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },
+  petInfo: { gap: 4, marginTop: space.xs },
+  xpTrack: { borderRadius: radius.pill, backgroundColor: colors.sandDeep, overflow: 'hidden' },
+  xpFill: { height: '100%', borderRadius: radius.pill, backgroundColor: colors.gold },
+  equipButton: {
+    backgroundColor: colors.teal,
+    borderRadius: radius.pill,
+    paddingVertical: 4,
+    alignItems: 'center',
+    borderBottomWidth: 3,
+    borderBottomColor: colors.tealDeep,
+  },
+  pressed: { opacity: 0.6 },
+  equippedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    backgroundColor: colors.goldGlow,
+    borderRadius: radius.pill,
+    paddingVertical: 4,
+  },
+  equippedCard: {
+    backgroundColor: colors.sandLight,
+    borderRadius: radius.xl,
+    borderWidth: 3,
+    borderColor: colors.gold,
+    padding: space.md,
+    gap: space.sm,
+  },
+  equippedRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  equippedArt: { backgroundColor: colors.paper, borderRadius: radius.lg, padding: space.xs },
 });

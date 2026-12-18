@@ -15,6 +15,7 @@ A free, family-friendly cleanup game for phones. Players clean litter outdoors, 
 - **AI photo check** (Gemini, server-side only) looks for: real litter in BEFORE, litter gone in AFTER, same place, outdoors, and not a photo of a screen or print. The server also blocks reused photos and enforces the time window.
 - **Rewards:** an animated animal reveal. Odds are normal anywhere, better inside your zone, best in an Al Dhafra zone.
 - **Collection:** all 8 Al Dhafra animals, with silhouettes for ones not found yet and a litter fact for each.
+- **Pet levels:** every rescued animal grows from Baby (levels 1–4) to Half-grown (5–9) to Adult (10). Equip one in the Collection; each verified cleanup gives it 10 XP (x2 in your zones, x3 in Al Dhafra zones), awarded by the server. Max 10 cleanup tries per player per day.
 - **Report litter:** one photo → it becomes a public marker on the map → a small reward.
 - **In-app feedback:** 1–5 stars plus text.
 
@@ -47,11 +48,13 @@ index.html          the first prototype (Awda), kept for its live demo
 **Server setup (Supabase):**
 
 1. Apply `supabase/migrations`.
-2. Deploy both functions.
+2. Deploy the functions: `verify-cleanup`, `verify-report`, `test-pet-xp`.
 3. Under Edge Functions → Secrets, set `GEMINI_API_KEY` and `GEMINI_MODEL`.
 4. Optional, for testers: `ALLOW_TEST_MODE=true`.
 
-> ⚠️ **Test mode** lets testers clean indoors and pretend to be inside a zone. Remove it before the finals: delete the `ALLOW_TEST_MODE` secret and the code marked `TEST MODE`.
+> ⚠️ **Test mode** lets testers clean indoors, pretend to be inside a zone, and give their equipped pet +50 XP (the `test-pet-xp` function). Remove it before the finals: delete the `ALLOW_TEST_MODE` secret, the `test-pet-xp` function and the code marked `TEST MODE`.
+
+**Pet art:** the 24 pixel-art pet sprites in `assets/pets/` are drawn by our own script, `node scripts/generate-pet-sprites.mjs` (no outside images).
 
 Tester instructions (English + Arabic): [TESTERS.md](TESTERS.md).
 

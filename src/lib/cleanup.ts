@@ -1,5 +1,6 @@
 import { FunctionsHttpError } from '@supabase/supabase-js';
 
+import type { PetXp } from './pets';
 import { photoBytes } from './photo-bytes';
 import { supabase } from './supabase';
 
@@ -16,6 +17,8 @@ export type CleanupResult =
       litter_items?: number;
       litter_types?: string[];
       animal: { species: string; rarity: Rarity };
+      /** XP given to the equipped pet (null if the player has none). */
+      pet?: PetXp | null;
     }
   | { status: 'failed'; code: string; reason_en: string; reason_ar: string; cleanup_id?: string }
   | { status: 'error'; code: string };
@@ -33,6 +36,22 @@ export async function uploadPhoto(uri: string, folder: string, name: string): Pr
   });
   if (error) throw error;
   return path;
+}
+
+/** Must match DAILY_ATTEMPT_LIMIT in supabase/functions/verify-cleanup. The server enforces it. */
+export const DAILY_CLEANUP_LIMIT = 10;
+
+/** Cleanup attempts recorded today (UAE time), to warn before the player starts. */
+export async function cleanupAttemptsToday(): Promise<number> {
+  const day = 24 * 60 * 60 * 1000;
+  const uae = 4 * 60 * 60 * 1000;
+  const since = new Date(Math.floor((Date.now() + uae) / day) * day - uae).toISOString();
+  const { count, error } = await supabase
+    .from('cleanups')
+    .select('id', { count: 'exact', head: true })
+    .gte('created_at', since);
+  if (error) return 0; // can't tell: let the server decide
+  return count ?? 0;
 }
 
 type VerifyInput = {

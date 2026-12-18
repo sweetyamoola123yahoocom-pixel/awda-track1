@@ -2,7 +2,7 @@ import { useCameraPermissions } from 'expo-camera';
 import { Image } from 'expo-image';
 import * as Location from 'expo-location';
 import { router } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -12,7 +12,13 @@ import { GameButton } from '@/components/game-button';
 import { Screen } from '@/components/screen';
 import { useI18n } from '@/i18n';
 import type { StringKey } from '@/i18n/strings';
-import { uploadPhoto, verifyCleanup, type CleanupResult } from '@/lib/cleanup';
+import {
+  cleanupAttemptsToday,
+  DAILY_CLEANUP_LIMIT,
+  uploadPhoto,
+  verifyCleanup,
+  type CleanupResult,
+} from '@/lib/cleanup';
 import { getTestMode } from '@/lib/settings';
 import { colors, radius, space } from '@/theme';
 
@@ -28,7 +34,8 @@ type Phase =
   | { k: 'checking' }
   | { k: 'result'; result: Exclude<CleanupResult, { status: 'error' }> }
   | { k: 'reveal'; result: Extract<CleanupResult, { status: 'passed' }> }
-  | { k: 'error'; message: StringKey; retryVerify: boolean };
+  | { k: 'error'; message: StringKey; retryVerify: boolean }
+  | { k: 'limit' };
 
 export function CleanFlow({ zoneId }: { zoneId: string | null }) {
   const { t } = useI18n();
@@ -40,6 +47,17 @@ export function CleanFlow({ zoneId }: { zoneId: string | null }) {
   const [after, setAfter] = useState<Shot | null>(null);
   const beforeUpload = useRef<Promise<string> | null>(null);
   const afterPath = useRef<string | null>(null);
+
+  // Daily limit: tell the player before they start cleaning (the server enforces it too).
+  useEffect(() => {
+    let live = true;
+    cleanupAttemptsToday().then((n) => {
+      if (live && n >= DAILY_CLEANUP_LIMIT) setPhase({ k: 'limit' });
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
 
   function restart() {
     setBefore(null);
@@ -81,6 +99,7 @@ export function CleanFlow({ zoneId }: { zoneId: string | null }) {
     });
 
     if (result.status === 'error') {
+      if (result.code === 'daily_limit') return setPhase({ k: 'limit' });
       const message: StringKey =
         result.code === 'ai_unavailable' ? 'errAiUnavailable' : result.code === 'network' ? 'errNetwork' : 'errGeneric';
       return setPhase({ k: 'error', message, retryVerify: result.code === 'ai_unavailable' || result.code === 'network' });
@@ -190,9 +209,25 @@ export function CleanFlow({ zoneId }: { zoneId: string | null }) {
           bonusLabel={
             phase.result.tier === 'special' ? t('tierSpecial') : phase.result.tier === 'zone' ? t('tierZone') : null
           }
+          pet={phase.result.pet ?? null}
           onDone={leave}
           onCollection={() => router.replace('/collection')}
         />
+      );
+
+    case 'limit':
+      return (
+        <Screen style={[styles.center, { paddingTop: insets.top }]}>
+          <AppText variant="title" color={colors.teal} align="center">
+            {t('dailyLimitTitle')}
+          </AppText>
+          <AppText align="center" color={colors.ink}>
+            {t('errDailyLimit', { limit: DAILY_CLEANUP_LIMIT })}
+          </AppText>
+          <View style={styles.actions}>
+            <GameButton label={t('backToMap')} onPress={leave} />
+          </View>
+        </Screen>
       );
 
     case 'error':
