@@ -45,7 +45,6 @@
       ],
       "expo-sqlite",
       "expo-localization",
-      "@maplibre/maplibre-react-native",
       [
         "expo-camera",
         {

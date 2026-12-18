@@ -2,7 +2,6 @@
 // All camera logic lives here so phase 2 (Mapbox + 3D character) can reuse or replace it.
 import * as Location from 'expo-location';
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import type MapView from 'react-native-maps';
 
 import { distanceMeters, type LatLng } from '@/utils/geo';
 
@@ -18,6 +17,18 @@ export const NAV_CAMERA = {
   minTurnDeg: 1.5, // ignore smaller heading changes (no jitter)
   walkingSpeed: 0.8, // m/s — above this, use the GPS course instead of the compass
   playerFromTop: 0.4, // map padding: the player sits in the lower-middle of the screen
+};
+
+/** What the camera needs from a map: react-native-maps' MapView has these, and the pixel map imitates them. */
+export type CameraTarget = {
+  animateCamera(
+    camera: { center?: LatLng; heading?: number; pitch?: number; zoom?: number; altitude?: number },
+    opts?: { duration?: number },
+  ): void;
+  fitToCoordinates(
+    points: LatLng[],
+    opts?: { edgePadding?: { top: number; bottom: number; left: number; right: number }; animated?: boolean },
+  ): void;
 };
 
 /** Shortest signed difference between two angles, in degrees (-180..180). */
@@ -38,7 +49,7 @@ export function isWalking(m: Motion) {
  * Drives `mapRef` while in follow mode. Returns the current mode and the actions for the
  * Re-center / Full map buttons and for "the player dragged the map".
  */
-export function useNavCamera(mapRef: RefObject<MapView | null>, me: LatLng | null, motion: Motion) {
+export function useNavCamera(mapRef: RefObject<CameraTarget | null>, me: LatLng | null, motion: Motion) {
   const [mode, setMode] = useState<CameraMode>('follow');
   const meRef = useRef(me);
   const motionRef = useRef(motion);

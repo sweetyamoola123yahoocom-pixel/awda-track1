@@ -24,7 +24,7 @@ A free, family-friendly cleanup game for phones. Players clean litter outdoors, 
 | Part | Tools |
 |---|---|
 | App | React Native + Expo SDK 58 (TypeScript, Expo Router), runs in **Expo Go** |
-| Map | `react-native-maps`: Google Maps on Android, Apple Maps on iPhone |
+| Map | Two engines, switched in `src/config/map-engine.ts`: **pixel** (default) = a semi-3D pixel-art city map, MapLibre GL JS in a WebView drawn at 1/4 resolution and enlarged with hard pixels; **google** = `react-native-maps` (Google Maps on Android, Apple Maps on iPhone). |
 | Backend | Supabase: Auth, Postgres with Row Level Security on every table, a private photo bucket, and Edge Functions |
 | AI | Google Gemini, called **only** from Supabase Edge Functions (`verify-cleanup`, `verify-report`). The key never ships in the app. |
 
@@ -53,6 +53,8 @@ index.html          the first prototype (Awda), kept for its live demo
 4. Optional, for testers: `ALLOW_TEST_MODE=true`.
 
 > ⚠️ **Test mode** lets testers clean indoors, pretend to be inside a zone, and give their equipped pet +50 XP (the `test-pet-xp` function). Remove it before the finals: delete the `ALLOW_TEST_MODE` secret, the `test-pet-xp` function and the code marked `TEST MODE`.
+
+**Pixel map art:** every map texture (sand, paving, water, grass with palms, ghaf trees and flowerbeds, five building wall styles) is drawn by our own script, `node scripts/build-pixel-map.mjs`, which also packs the map page into the app. Map data © [OpenFreeMap](https://openfreemap.org), © [OpenMapTiles](https://openmaptiles.org), © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 
 **Pet art:** the 24 pixel-art pet sprites in `assets/pets/` are drawn by our own script, `node scripts/generate-pet-sprites.mjs` (no outside images).
 

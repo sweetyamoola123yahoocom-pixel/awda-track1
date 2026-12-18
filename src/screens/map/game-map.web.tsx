@@ -13,7 +13,7 @@ import { daysLeft } from '@/lib/zones';
 import { colors } from '@/theme';
 
 import type { GameMapProps } from './game-map';
-import { GUARDIAN_SVG } from './web-art';
+import { FLAG_SVG, GUARDIAN_SVG } from './web-art';
 
 export type { GameMapHandle, GameMapProps } from './game-map';
 
@@ -22,7 +22,6 @@ const FOLLOW_ZOOM = 16;
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-const FLAG_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="30" height="37" viewBox="0 0 52 64"><path d="M18 60 a8 3 0 1 0 16 0 a8 3 0 1 0 -16 0" fill="#000" opacity=".18"/><path d="M26 59 C26 59 8 39 8 25 A18 18 0 1 1 44 25 C44 39 26 59 26 59 Z" fill="${colors.teal}" stroke="${colors.tealDeep}" stroke-width="2"/><circle cx="26" cy="24" r="12.5" fill="${colors.paper}"/><g transform="translate(16 14) scale(.8333)"><path d="M6 3 V21" stroke="${colors.tealDeep}" stroke-width="2.4" stroke-linecap="round"/><path d="M7 4 H18 L15.5 8 L18 12 H7 Z" fill="${colors.tealDeep}"/></g></svg>`;
 
 export function GameMap({
   ref,
