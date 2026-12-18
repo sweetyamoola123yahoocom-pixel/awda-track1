@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { encodePng } from './lib/png.mjs';
-import { BUILDING_STYLES, makeTextures } from './pixel-map/textures.mjs';
+import { BUILDING_STYLES, makeTextures, PARK_SPRITES } from './pixel-map/textures.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'src', 'screens', 'map', 'pixel-map-html.ts');
@@ -61,7 +61,7 @@ const html = `<!DOCTYPE html>
 <div id="map"></div>
 <svg id="zones"></svg>
 <script>${inline(read('node_modules/maplibre-gl/dist/maplibre-gl.js'))}</script>
-<script>window.DG_TEXTURES = ${JSON.stringify(textures)}; window.DG_BUILDINGS = ${JSON.stringify(BUILDING_STYLES)};</script>
+<script>window.DG_TEXTURES = ${JSON.stringify(textures)}; window.DG_BUILDINGS = ${JSON.stringify(BUILDING_STYLES)}; window.DG_SPRITES = ${JSON.stringify(PARK_SPRITES)};</script>
 <script>${inline(read('scripts/pixel-map/runtime.js'))}</script>
 </body></html>`;
 
@@ -81,8 +81,8 @@ if (at > 0) {
   mkdirSync(dir, { recursive: true });
   const center = [54.3705, 24.4764]; // Abu Dhabi Corniche: buildings, parks, roads, sea
   const demo = `<script>
-window.DG_INIT = { center: ${JSON.stringify(center)}, zoom: 16.6, pitch: 55, pixelSize: 4, guardianSvg: '<div style="width:44px;height:66px;background:#fff;border:2px solid #333"></div>', flagSvg: '<div style="width:24px;height:30px;background:#0F5257"></div>' };
-window.ReactNativeWebView = { postMessage: function (m) { console.log('DG->app', m); } };
+window.DG_INIT = { center: ${JSON.stringify(center)}, zoom: 16.6, pitch: 55, pixelSize: 2 /* the test browser is 1x density; 2 here looks like 6 on a 3x iPhone */, guardianSvg: '<div style="width:44px;height:66px;background:#fff;border:2px solid #333"></div>', flagSvg: '<div style="width:24px;height:30px;background:#0F5257"></div>' };
+window.ReactNativeWebView = { postMessage: function (m) { console.log('DG->app', m); if (JSON.parse(m).type === 'ready') runDemo(); } };
 // Offline sample city (the test browser can't reach OpenFreeMap): copies every map layer onto
 // a hand-made GeoJSON source, so the real style rules are exercised.
 function demoCity(map) {
@@ -100,6 +100,10 @@ function demoCity(map) {
     F.push({ type: 'Feature', properties: { _layer: 'transportation', class: r % 3 ? 'minor' : 'primary' }, geometry: { type: 'LineString', coordinates: [[c[0] - 0.003, c[1] + r * 0.0006 + 0.00002], [c[0] + 0.0028, c[1] + r * 0.0006 + 0.00002]] } });
     F.push({ type: 'Feature', properties: { _layer: 'transportation', class: 'minor' }, geometry: { type: 'LineString', coordinates: [[c[0] + r * 0.0006 + 0.00002, c[1] - 0.004], [c[0] + r * 0.0006 + 0.00002, c[1] + 0.004]] } });
   }
+  F.push({ type: 'Feature', id: 77, properties: { _layer: 'park', class: 'park' }, geometry: { type: 'Polygon', coordinates: box(-260, -200, 230, 170) } });
+  F.push({ type: 'Feature', properties: { _layer: 'transportation', class: 'path' }, geometry: { type: 'LineString', coordinates: box(-240, -180, 190, 130)[0] } });
+  F.push({ type: 'Feature', properties: { _layer: 'landcover', class: 'scrub' }, geometry: { type: 'Polygon', coordinates: box(-700, -700, 380, 1400) } });
+  window.DG_TEST_PARKS = function () { return map.querySourceFeatures('demo', { filter: ['==', ['get', '_layer'], 'park'] }); };
   map.addSource('demo', { type: 'geojson', data: { type: 'FeatureCollection', features: F } });
   map.getStyle().layers.forEach(function (l) {
     if (l.source !== 'omt') return;
@@ -107,17 +111,17 @@ function demoCity(map) {
     copy.id = l.id + '-demo'; copy.source = 'demo'; delete copy['source-layer'];
     var f = ['==', ['get', '_layer'], l['source-layer']];
     copy.filter = l.filter ? ['all', f, l.filter] : f;
-    map.addLayer(copy);
+    map.addLayer(copy, 'park-sprites'); // keep sprites on top, like the real map
   });
 }
-setTimeout(function () {
+function runDemo() {
   demoCity(DG.getMap());
   DG.receive({ type: 'data', selectedId: null, zones: [
     { id: 'a', is_special: false, lat: 24.4775, lng: 54.3690, radius_m: 400, title: 'Ghaf Zone', sub: '5 days left' },
     { id: 'b', is_special: true, lat: 24.4745, lng: 54.3735, radius_m: 300, title: 'Al Mirfa Beach', sub: 'Best animal odds' } ],
     reports: [{ id: 'r', lat: 24.4760, lng: 54.3712 }] });
   var b = 0; setInterval(function () { b = (b + 2) % 360; DG.receive({ type: 'camera', center: ${JSON.stringify(center)}, bearing: b, pitch: 55, zoom: 16.6, padTop: 250, duration: 330 }); }, 330);
-}, 2500);
+}
 </script>`;
   writeFileSync(join(dir, 'index.html'), html.replace('<div id="map"></div>', demo + '<div id="map"></div>'));
   for (const [name, uri] of Object.entries(textures)) {

@@ -1,8 +1,9 @@
-// Pixel-art textures for the pixel map, drawn pixel by pixel (no outside images).
-// Each texture is a small tile that repeats. One texture pixel = one map pixel on screen.
+// Pixel-art textures and park sprites for the pixel map, drawn pixel by pixel (no outside images).
+// Textures are small repeating tiles; sprites are upright objects (trees, benches...) that the
+// map page stands up in parks, facing the camera. One art pixel = one map pixel on screen.
 // Palette: sand, warm beige, sunset orange, deep teal, gold.
 
-/** Deterministic random numbers so the textures come out the same every run. */
+/** Deterministic random numbers so the art comes out the same every run. */
 function rng(seed) {
   return () => {
     seed |= 0;
@@ -13,13 +14,13 @@ function rng(seed) {
   };
 }
 
+/** A repeating texture: drawing past an edge continues on the other side (seamless). */
 class Tile {
   constructor(w, h, base) {
     this.w = w;
     this.h = h;
     this.g = Array.from({ length: h }, () => Array(w).fill(base));
   }
-  // wraps around, so shapes crossing an edge continue on the other side (seamless tiles)
   set(x, y, c) {
     this.g[((y % this.h) + this.h) % this.h][((x % this.w) + this.w) % this.w] = c;
   }
@@ -36,6 +37,26 @@ class Tile {
   }
 }
 
+/** An upright sprite on a transparent background (no wrapping), outlined at the end. */
+class Sprite extends Tile {
+  constructor(w, h) {
+    super(w, h, null);
+  }
+  set(x, y, c) {
+    if (x >= 0 && y >= 0 && x < this.w && y < this.h) this.g[y][x] = c;
+  }
+  /** Dark outline around everything drawn, like the pet sprites. */
+  outline(colour = '#2A1E16') {
+    const src = this.g.map((r) => r.slice());
+    for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) {
+      if (src[y][x]) continue;
+      if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => src[y + dy]?.[x + dx])) this.g[y][x] = colour;
+    }
+    return this;
+  }
+}
+
+// ───────────────────────── ground textures ─────────────────────────
 function sand() {
   const r = rng(1);
   const t = new Tile(32, 32, '#E6CC98');
@@ -44,6 +65,39 @@ function sand() {
     const x = Math.floor(r() * 32), y = Math.floor(r() * 32);
     t.rect(x, y, 2, 1, '#C9A872');
     t.set(x, y - 1, '#F2E0B8');
+  }
+  return t;
+}
+
+/** Open desert outside parks: sand with a few small dry shrubs (never green fields). */
+function desert() {
+  const r = rng(11);
+  const t = new Tile(48, 48, '#E4C893');
+  t.noise(r, ['#DABD86', '#DABD86', '#EDD6A8'], 0.15);
+  for (const [x, y] of [[7, 9], [31, 5], [20, 27], [42, 33], [9, 41]]) {
+    t.rect(x - 1, y + 1, 4, 1, '#CDAE78'); // shadow
+    t.rect(x, y, 2, 1, '#8E8B4E');
+    t.set(x - 1, y - 1, '#A3A05C');
+    t.set(x + 2, y - 1, '#A3A05C');
+    t.set(x, y - 1, '#7E7B43');
+  }
+  return t;
+}
+
+/** Two-tone grass with soft, blobby lighter patches (no dot pattern). */
+function grass() {
+  const t = new Tile(48, 48, '#8DB15A');
+  const r = rng(4);
+  // a few big soft blobs of lighter grass, made of overlapping discs
+  for (let i = 0; i < 9; i++) {
+    const cx = Math.floor(r() * 48), cy = Math.floor(r() * 48);
+    for (let k = 0; k < 4; k++) t.disc(cx + Math.floor(r() * 7) - 3, cy + Math.floor(r() * 5) - 2, 2 + Math.floor(r() * 2), '#9CBE66');
+  }
+  // a handful of short darker blade strokes for texture
+  for (let i = 0; i < 14; i++) {
+    const x = Math.floor(r() * 48), y = Math.floor(r() * 48);
+    t.set(x, y, '#7FA250');
+    t.set(x + 1, y - 1, '#7FA250');
   }
   return t;
 }
@@ -62,6 +116,26 @@ function paving() {
   return t;
 }
 
+/** Light park walkway tiles. */
+function walkway() {
+  const t = new Tile(8, 8, '#F6EBD4');
+  for (let i = 0; i < 8; i++) {
+    t.set(i, 0, '#E3D2AE');
+    t.set(0, i, '#E3D2AE');
+  }
+  t.set(3, 4, '#EADBBB');
+  t.set(6, 2, '#FFF7E6');
+  return t;
+}
+
+/** Clipped dark-green hedge for park edges. */
+function hedge() {
+  const t = new Tile(8, 8, '#3F6B33');
+  for (const [x, y] of [[1, 1], [4, 2], [6, 5], [2, 6]]) t.set(x, y, '#55853F');
+  for (const [x, y] of [[3, 4], [7, 0], [0, 4]]) t.set(x, y, '#2F5427');
+  return t;
+}
+
 function water() {
   const r = rng(3);
   const t = new Tile(32, 32, '#2F7480');
@@ -75,53 +149,7 @@ function water() {
   return t;
 }
 
-// ── park things (seen slightly from above, chunky pixel style) ──
-function ghaf(t, x, y) {
-  t.disc(x + 1, y + 2, 4, '#7F9550'); // shadow
-  t.disc(x, y, 4, '#5E7F3E');
-  t.disc(x - 1, y - 1, 2, '#789B4E');
-  t.set(x - 2, y - 2, '#93B45F');
-  t.rect(x, y + 4, 1, 2, '#6B4A2E');
-}
-function palm(t, x, y) {
-  t.rect(x + 1, y + 6, 3, 1, '#7F9550'); // shadow
-  t.rect(x, y, 1, 6, '#8A6338');
-  for (const [dx, dy] of [[-1, 0], [-2, 0], [-3, 1], [1, 0], [2, 0], [3, 1], [0, -1], [-1, -2], [1, -2], [-2, -1], [2, -1]]) {
-    t.set(x + dx, y + dy, dy < 0 ? '#6E9A45' : '#4F7A3A');
-  }
-  t.set(x, y, '#E8B931'); // dates
-}
-function bush(t, x, y) {
-  t.disc(x, y, 2, '#6F9148');
-  t.set(x - 1, y - 1, '#86A957');
-}
-function flowerbed(t, x, y) {
-  t.rect(x, y, 8, 4, '#8A6A44');
-  const flowers = ['#F08A9E', '#FFE49A', '#E9573F', '#FFFFFF', '#F2762E'];
-  let i = 0;
-  for (let j = 0; j < 4; j += 2) for (let k = 1; k < 8; k += 2) t.set(x + k - (j % 4 ? 1 : 0), y + j + 1, flowers[i++ % flowers.length]);
-}
-
-function grass(dense) {
-  const r = rng(dense ? 5 : 4);
-  const t = new Tile(48, 48, '#A3B86B');
-  t.noise(r, ['#94AC5E', '#94AC5E', '#B2C67C'], 0.22);
-  if (dense) {
-    for (const [x, y] of [[8, 8], [24, 6], [40, 12], [14, 26], [32, 28], [6, 40], [24, 42], [42, 40]]) ghaf(t, x, y);
-    palm(t, 34, 18);
-  } else {
-    ghaf(t, 10, 12);
-    ghaf(t, 40, 37);
-    palm(t, 33, 8);
-    palm(t, 20, 26);
-    bush(t, 26, 40);
-    bush(t, 44, 22);
-    flowerbed(t, 4, 34);
-  }
-  return t;
-}
-
-// ── building walls: a repeating floor with a row of windows ──
+// ───────────────────────── building walls ─────────────────────────
 function wall({ base, ledge, glass, shine, trim }) {
   const t = new Tile(16, 16, base);
   for (let x = 0; x < 16; x++) {
@@ -138,40 +166,163 @@ function wall({ base, ledge, glass, shine, trim }) {
   return t;
 }
 
+/** Teal glass tower: lighter mullion lines and reflections so it never reads as a solid block. */
 function glassTower() {
-  const t = new Tile(16, 16, '#2E7378');
+  const t = new Tile(16, 16, '#3E8A8F');
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if ((x >> 2) % 2 === (y >> 3) % 2) t.set(x, y, '#46969A');
   for (let i = 0; i < 16; i++) {
-    t.set(i, 0, '#1F5559');
-    t.set(i, 8, '#1F5559');
-    t.set(0, i, '#1F5559');
-    t.set(4, i, '#1F5559');
-    t.set(8, i, '#1F5559');
-    t.set(12, i, '#1F5559');
+    t.set(i, 0, '#A8DCDA'); // floor lines
+    t.set(i, 8, '#A8DCDA');
+    t.set(0, i, '#8FCBCA'); // mullions
+    t.set(4, i, '#8FCBCA');
+    t.set(8, i, '#8FCBCA');
+    t.set(12, i, '#8FCBCA');
   }
-  for (const [x, y] of [[1, 1], [2, 2], [9, 9], [10, 10], [5, 3], [13, 11]]) t.set(x, y, '#7FC4C4');
+  for (const [x, y] of [[1, 1], [2, 2], [3, 3], [9, 9], [10, 10], [5, 2], [13, 11]]) t.set(x, y, '#D8F1EE');
   return t;
 }
 
-/** Wall texture name + matching darker roof colour, per building style. */
+/**
+ * Building styles in order. The first four are used for most buildings; the last (glass) only
+ * for a small share of the tallest towers. Each has a matching darker roof colour.
+ */
 export const BUILDING_STYLES = [
   { id: 'wall-sand', roof: '#A8794A' },
   { id: 'wall-beige', roof: '#9C7F5A' },
   { id: 'wall-white', roof: '#A59D8B' },
-  { id: 'wall-glass', roof: '#1B4A4E' },
   { id: 'wall-terra', roof: '#8E4A2C' },
+  { id: 'wall-glass', roof: '#24585C' },
+];
+
+// ───────────────────────── park sprites (upright, facing the camera) ─────────────────────────
+function tree() {
+  const s = new Sprite(12, 16);
+  s.rect(5, 10, 2, 6, '#7A5332');
+  s.set(5, 10, '#5E3F25');
+  s.disc(6, 6, 5, '#4E7F37');
+  s.disc(5, 5, 3, '#64993F');
+  s.disc(4, 3, 1, '#7DB250');
+  return s.outline();
+}
+
+function datePalm() {
+  const s = new Sprite(15, 20);
+  for (let y = 7; y < 20; y++) s.rect(7, y, 2, 1, y % 3 === 0 ? '#6E4C2D' : '#8A6338'); // ringed trunk
+  const frond = '#4F7A3A', light = '#6E9A45';
+  for (let i = 0; i < 6; i++) {
+    s.set(7 - i, 5 + Math.floor(i * i * 0.22), frond);
+    s.set(8 + i, 5 + Math.floor(i * i * 0.22), frond);
+    s.set(7 - i, 4 + Math.floor(i * i * 0.22), light);
+    s.set(8 + i, 4 + Math.floor(i * i * 0.22), light);
+  }
+  s.rect(6, 2, 4, 3, light);
+  s.set(7, 1, frond);
+  s.set(8, 1, frond);
+  s.rect(6, 6, 4, 2, '#E8B931'); // dates
+  s.set(7, 7, '#C98B1B');
+  return s.outline();
+}
+
+function ghafTree() {
+  const s = new Sprite(18, 14);
+  s.rect(8, 8, 2, 6, '#7A5332');
+  s.set(7, 9, '#7A5332');
+  s.set(10, 9, '#7A5332');
+  for (let x = 1; x < 17; x++) {
+    const top = 2 + Math.round(Math.abs(x - 9) * 0.35);
+    for (let y = top; y < 8; y++) s.set(x, y, y < top + 2 ? '#7E9C52' : '#5E7F3E');
+  }
+  s.rect(4, 3, 3, 1, '#93B45F');
+  s.rect(11, 3, 3, 1, '#93B45F');
+  return s.outline();
+}
+
+function bush() {
+  const s = new Sprite(10, 7);
+  s.disc(3, 4, 2, '#5C8A3E');
+  s.disc(6, 3, 3, '#6F9B47');
+  s.set(5, 1, '#8DB35B');
+  s.set(2, 3, '#7AA64C');
+  return s.outline();
+}
+
+function bench() {
+  const s = new Sprite(12, 7);
+  s.rect(1, 0, 10, 1, '#9A6A3E'); // backrest
+  s.rect(1, 2, 10, 1, '#B07B49'); // seat
+  s.rect(1, 3, 10, 1, '#7E5530');
+  s.rect(2, 4, 1, 3, '#4A4A48'); // legs
+  s.rect(9, 4, 1, 3, '#4A4A48');
+  return s.outline();
+}
+
+function lampPost() {
+  const s = new Sprite(6, 16);
+  s.rect(2, 3, 2, 13, '#1F5559');
+  s.rect(1, 15, 4, 1, '#163F42');
+  s.rect(1, 0, 4, 3, '#FFE49A'); // glowing lamp
+  s.set(2, 1, '#FFFFFF');
+  return s.outline();
+}
+
+function flowerbed() {
+  const s = new Sprite(12, 6);
+  s.rect(0, 3, 12, 3, '#8A6A44');
+  s.rect(0, 2, 12, 1, '#6F9B47');
+  const flowers = ['#F08A9E', '#FFE49A', '#E9573F', '#FFFFFF', '#F2762E'];
+  for (let x = 1; x < 12; x += 2) {
+    s.set(x, 1, flowers[x % flowers.length]);
+    s.set(x, 2, '#4F7A3A');
+  }
+  return s.outline();
+}
+
+function fountain() {
+  const s = new Sprite(20, 16);
+  s.rect(1, 11, 18, 4, '#D9C59A'); // stone basin
+  s.rect(1, 11, 18, 1, '#EBDDBB');
+  s.rect(3, 12, 14, 2, '#3F8C99'); // water
+  s.rect(4, 12, 3, 1, '#8FD0D6');
+  s.rect(8, 7, 4, 5, '#D9C59A'); // column
+  s.rect(9, 2, 2, 5, '#8FD0D6'); // jet
+  s.set(9, 1, '#FFFFFF');
+  s.set(10, 1, '#FFFFFF');
+  for (const [x, y] of [[7, 3], [12, 3], [6, 5], [13, 5], [5, 8], [14, 8]]) s.set(x, y, '#BEE8EA'); // spray
+  return s.outline();
+}
+
+/** Upright park decorations, with how often each one is picked when scattering. */
+export const PARK_SPRITES = [
+  { id: 'sp-tree', weight: 24 },
+  { id: 'sp-palm', weight: 24 },
+  { id: 'sp-ghaf', weight: 14 },
+  { id: 'sp-bush', weight: 20 },
+  { id: 'sp-bench', weight: 6 },
+  { id: 'sp-lamp', weight: 6 },
+  { id: 'sp-flowers', weight: 6 },
 ];
 
 export function makeTextures() {
   return {
     sand: sand(),
+    desert: desert(),
+    grass: grass(),
     paving: paving(),
+    walkway: walkway(),
+    hedge: hedge(),
     water: water(),
-    grass: grass(false),
-    woods: grass(true),
     'wall-sand': wall({ base: '#E2C08A', ledge: '#C9A570', glass: '#2F5F63', shine: '#79B2B0' }),
     'wall-beige': wall({ base: '#EBD8B5', ledge: '#D3BE96', glass: '#3B6A70', shine: '#86BDBA' }),
     'wall-white': wall({ base: '#F3EEE3', ledge: '#D8D1C1', glass: '#4F8597', shine: '#A9D6DD' }),
-    'wall-glass': glassTower(),
     'wall-terra': wall({ base: '#D9895A', ledge: '#B8683D', glass: '#2E5E62', shine: '#79B2B0', trim: '#F1DDC0' }),
+    'wall-glass': glassTower(),
+    'sp-tree': tree(),
+    'sp-palm': datePalm(),
+    'sp-ghaf': ghafTree(),
+    'sp-bush': bush(),
+    'sp-bench': bench(),
+    'sp-lamp': lampPost(),
+    'sp-flowers': flowerbed(),
+    'sp-fountain': fountain(),
   };
 }

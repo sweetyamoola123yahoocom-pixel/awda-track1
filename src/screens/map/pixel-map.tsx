@@ -16,8 +16,8 @@ import { GoogleGameMap } from './google-map';
 import { PIXEL_MAP_HTML } from './pixel-map-html';
 import { FLAG_SVG, GUARDIAN_SVG } from './web-art';
 
-/** Size of one map pixel in real screen pixels (4 ≈ the map drawn at 1/4 resolution). */
-const PIXEL_SIZE = 4;
+/** Size of one map pixel in real screen pixels (6 ≈ the map drawn at 1/6 resolution: clearly chunky). */
+const PIXEL_SIZE = 6;
 /** MapLibre uses 512 px tiles: its zoom 16.6 shows what Google shows at 17.6. */
 const ZOOM_OFFSET = -1;
 const SPRITE = 60;
