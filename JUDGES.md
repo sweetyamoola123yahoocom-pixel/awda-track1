@@ -11,6 +11,18 @@
 > 2. Log in with the demo account.
 > 3. Turn on **Test mode** in Settings (⚙), then do a cleanup with **Clean here** (BEFORE photo → pick up the litter → AFTER photo), and open **Collection** and **Hotspots**.
 
+## How it works
+
+**The idea:** clean up real litter to rescue Al Dhafra's wildlife. Every verified cleanup saves an animal and helps it grow.
+
+1. **Walk:** the map is your real city in pixel art; your guardian walks with you.
+2. **Pick a spot:** tap **Hotspots** for nearby places with better animal odds (or clean anywhere outdoors).
+3. **Clean:** tap **Clean here** → BEFORE photo → pick up the litter → AFTER photo → **Check my cleanup**. AI checks it.
+4. **Rescue:** a verified cleanup rescues a local animal (oryx, sea turtle, houbara…).
+5. **Grow:** in **Collection**, tap **Equip** on an animal and complete its quest (real cleanup tasks) to grow it from Baby to Adult.
+
+At home? Turn on **TEST MODE** in **Settings** to try a cleanup indoors.
+
 **Team Hadouken · Tatweer Hackathon Edition 2 · Track 1 (Environment)**
 
 Dhafra Guardians (حُرّاس الظفرة) is a free, bilingual (English/Arabic, right-to-left) phone game:
