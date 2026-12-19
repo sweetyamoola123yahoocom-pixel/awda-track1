@@ -129,17 +129,32 @@ function mud() {
   return t;
 }
 
-function paving() {
-  const t = new Tile(16, 16, '#F1E3C4');
+// ───────────────────────── road textures ─────────────────────────
+// Roads are stacked lines on the map page (edge, curb, surface, lane markings); these are the
+// surfaces. Small speckled tiles, so they look like chunky pixel asphalt or packed dirt.
+
+/** Pixel asphalt: a grey with a few lighter and darker grains and the odd crack. */
+function asphalt({ base, dark, light, seed }) {
+  const r = rng(seed);
+  const t = new Tile(16, 16, base);
+  t.noise(r, [dark, dark, light], 0.14);
+  for (let i = 0; i < 2; i++) {
+    const x = Math.floor(r() * 16), y = Math.floor(r() * 16);
+    t.rect(x, y, 2, 1, dark); // a small crack
+  }
+  return t;
+}
+
+/** Unpaved desert track: sandy-brown dirt with pebbles and tyre ruts. */
+function dirt() {
+  const r = rng(5);
+  const t = new Tile(16, 16, '#C9A26A');
+  t.noise(r, ['#B98F58', '#B98F58', '#D6B27C'], 0.18);
   for (let x = 0; x < 16; x++) {
-    t.set(x, 0, '#DCC9A2');
-    t.set(x, 8, '#DCC9A2');
+    if (x % 5 !== 2) t.set(x, 5, '#B48A54'); // broken tyre ruts along the track
+    if (x % 5 !== 0) t.set(x, 10, '#B48A54');
   }
-  for (let y = 1; y < 8; y++) {
-    t.set(0, y, '#DCC9A2');
-    t.set(8, y + 8, '#DCC9A2');
-  }
-  t.noise(rng(2), ['#E8D7B4', '#F7ECD3'], 0.1);
+  for (const [x, y] of [[3, 2], [11, 13], [7, 8]]) t.set(x, y, '#8E6B40'); // pebbles
   return t;
 }
 
@@ -388,7 +403,9 @@ export function makeTextures() {
     mud: mud(),
     desert: desert(),
     grass: grass(),
-    paving: paving(),
+    asphalt: asphalt({ base: '#7A7B7F', dark: '#6A6B6F', light: '#8A8B8F', seed: 2 }),
+    'asphalt-dark': asphalt({ base: '#4D4E54', dark: '#414247', light: '#5C5D63', seed: 3 }),
+    dirt: dirt(),
     walkway: walkway(),
     hedge: hedge(),
     water: water(),

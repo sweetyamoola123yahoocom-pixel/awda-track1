@@ -26,25 +26,74 @@
   };
 
   // ───────────────────────── style ─────────────────────────
+  // Roads, retro pixel-art style. Every road is a stack of lines drawn into the low-resolution
+  // canvas, so they come out chunky like the buildings:
+  //   highways (motorway, trunk)      dark pixel asphalt, light curbs, 3 rows of white lane dashes
+  //   main roads (primary, secondary) dark pixel asphalt, light curbs, yellow dashed centre line
+  //   streets (tertiary)              grey pixel asphalt, light curbs, white dashed centre line
+  //   residential / alleys            plain light grey (minor, service), no markings
+  //   desert tracks (track)           sandy-brown dirt with darker edges
+  //   park footpaths (path)           light sandy paths (the walkway layers above)
+  // Widths are CSS pixels at zoom 12 and 18 (one map pixel = PIXEL / devicePixelRatio of them).
   var ROAD_CLASSES = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service', 'track'];
-  function roadWidth(scale) {
-    var w = function (z) {
-      return [
-        'match', ['get', 'class'],
-        ['motorway', 'trunk'], z === 12 ? 2.5 : 30,
-        ['primary', 'secondary'], z === 12 ? 1.8 : 24,
-        'tertiary', z === 12 ? 1.2 : 18,
-        ['service', 'track'], z === 12 ? 0.4 : 7,
-        z === 12 ? 0.6 : 12,
-      ];
-    };
-    var a = w(12), b = w(18);
-    if (scale !== 1) {
-      a = ['*', a, scale];
-      b = ['*', b, scale];
+  var ROAD_GROUPS = {
+    highway: ['motorway', 'trunk'],
+    major: ['primary', 'secondary'],
+    street: ['tertiary'],
+    residential: ['minor', 'service'],
+    track: ['track'],
+  };
+  var ROAD_W = { // [zoom 12, zoom 18]
+    motorway: [3, 44], trunk: [3, 44],
+    primary: [2.2, 32], secondary: [2.2, 32],
+    tertiary: [1.5, 22],
+    minor: [0.9, 13],
+    service: [0.6, 10],
+    track: [1, 16],
+  };
+  var CURBED = ROAD_GROUPS.highway.concat(ROAD_GROUPS.major, ROAD_GROUPS.street);
+  /** Road width for `classes`, times `mult` (a number, or class -> number). */
+  function roadWidth(mult, classes) {
+    var list = classes || ROAD_CLASSES;
+    function at(i) {
+      var m = ['match', ['get', 'class']];
+      list.forEach(function (c) {
+        m.push(c, ROAD_W[c][i] * (typeof mult === 'number' ? mult : mult[c] || 1));
+      });
+      m.push(0);
+      return m;
     }
-    return ['interpolate', ['exponential', 1.6], ['zoom'], 12, a, 18, b];
+    return ['interpolate', ['exponential', 1.6], ['zoom'], 12, at(0), 18, at(1)];
   }
+  /** Distance from the centre of a highway to its outer lane lines (a quarter of its width). */
+  function laneOffset(sign) {
+    return ['interpolate', ['exponential', 1.6], ['zoom'], 12, sign * ROAD_W.motorway[0] * 0.26, 18, sign * ROAD_W.motorway[1] * 0.26];
+  }
+  /** Lane markings stay about one map pixel thick at our close-up camera. */
+  var MARK_W = ['interpolate', ['linear'], ['zoom'], 14, 0.8, 16, 2, 18, 4];
+  function isRoad(classes) {
+    return ['all', ['match', ['get', 'class'], classes, true, false], ['!=', ['get', 'brunnel'], 'tunnel']];
+  }
+  function roadLayer(id, classes, paint, extra) {
+    var l = {
+      id: id,
+      type: 'line',
+      source: 'omt',
+      'source-layer': 'transportation',
+      filter: isRoad(classes),
+      layout: { 'line-cap': 'butt', 'line-join': 'miter' },
+      paint: paint,
+    };
+    if (extra) Object.keys(extra).forEach(function (k) { l[k] = extra[k]; });
+    return l;
+  }
+  function markings(id, classes, colour, dash, offset) {
+    var paint = { 'line-color': colour, 'line-width': MARK_W, 'line-dasharray': dash };
+    if (offset) paint['line-offset'] = offset;
+    return roadLayer(id, classes, paint, { minzoom: 14.5 });
+  }
+  var MARK_WHITE = '#F4F1E8';
+  var MARK_YELLOW = '#E8B931';
 
   // Land types decide the look (OpenMapTiles classes):
   //  - city parks & gardens: pale park sand with lawns, tree clusters, hedge edge
@@ -154,24 +203,34 @@
         filter: ['==', ['get', 'class'], 'path'],
         paint: { 'line-pattern': 'walkway', 'line-width': ['interpolate', ['linear'], ['zoom'], 14, 1, 18, 7] },
       },
-      {
-        id: 'road-edges',
-        type: 'line',
-        source: 'omt',
-        'source-layer': 'transportation',
-        filter: ['all', ['match', ['get', 'class'], ROAD_CLASSES, true, false], ['!=', ['get', 'brunnel'], 'tunnel']],
-        layout: { 'line-cap': 'butt', 'line-join': 'miter' },
-        paint: { 'line-color': '#B99A68', 'line-width': roadWidth(1.25) },
-      },
-      {
-        id: 'roads',
-        type: 'line',
-        source: 'omt',
-        'source-layer': 'transportation',
-        filter: ['all', ['match', ['get', 'class'], ROAD_CLASSES, true, false], ['!=', ['get', 'brunnel'], 'tunnel']],
-        layout: { 'line-cap': 'butt', 'line-join': 'miter' },
-        paint: { 'line-pattern': 'paving', 'line-width': roadWidth(1) },
-      },
+      // Roads, bottom to top: every edge first (so crossings join cleanly), then curbs, surfaces
+      // and lane markings.
+      roadLayer('road-edges', ROAD_CLASSES, {
+        'line-color': [
+          'match', ['get', 'class'],
+          'track', '#8E6B40', // darker pixel edge of the dirt track
+          ['minor', 'service'], '#B3AB9C',
+          '#9C8259', // dark outer edge of the curb, against the sand
+        ],
+        'line-width': roadWidth({ motorway: 1.42, trunk: 1.42, primary: 1.42, secondary: 1.42, tertiary: 1.45, minor: 1.3, service: 1.3, track: 1.4 }),
+      }),
+      roadLayer('road-curbs', CURBED, { 'line-color': '#E8DFCB', 'line-width': roadWidth(1.28, CURBED) }),
+      roadLayer('road-residential', ROAD_GROUPS.residential, {
+        'line-color': '#CFCAC0',
+        'line-width': roadWidth(1, ROAD_GROUPS.residential),
+      }),
+      // One fixed texture per layer: choosing the texture per feature does not draw in this MapLibre.
+      roadLayer('road-track', ROAD_GROUPS.track, { 'line-pattern': 'dirt', 'line-width': roadWidth(1, ROAD_GROUPS.track) }),
+      roadLayer('road-street', ROAD_GROUPS.street, { 'line-pattern': 'asphalt', 'line-width': roadWidth(1, ROAD_GROUPS.street) }),
+      roadLayer('road-main', ROAD_GROUPS.highway.concat(ROAD_GROUPS.major), {
+        'line-pattern': 'asphalt-dark',
+        'line-width': roadWidth(1, ROAD_GROUPS.highway.concat(ROAD_GROUPS.major)),
+      }),
+      markings('road-mark-highway', ROAD_GROUPS.highway, MARK_WHITE, [3, 3]),
+      markings('road-mark-highway-l', ROAD_GROUPS.highway, MARK_WHITE, [3, 3], laneOffset(-1)),
+      markings('road-mark-highway-r', ROAD_GROUPS.highway, MARK_WHITE, [3, 3], laneOffset(1)),
+      markings('road-mark-major', ROAD_GROUPS.major, MARK_YELLOW, [3, 3]),
+      markings('road-mark-street', ROAD_GROUPS.street, MARK_WHITE, [2, 3]),
       // Hotspots on the ground: soft fill, glow bands inside the edge, chunky ring.
       {
         id: 'hs-fill',
