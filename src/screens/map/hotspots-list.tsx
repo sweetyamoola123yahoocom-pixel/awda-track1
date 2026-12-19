@@ -528,7 +528,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  northText: { fontSize: 10, lineHeight: 12, fontWeight: '800' },
+  northText: { fontSize: 10, lineHeight: 14, fontWeight: '800' },
   me: { position: 'absolute' },
   marker: { position: 'absolute', width: 30, height: 30, alignItems: 'center', justifyContent: 'center' },
   markerHit: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center' },
@@ -558,7 +558,7 @@ const styles = StyleSheet.create({
     borderColor: colors.gold,
     justifyContent: 'center',
   },
-  specialText: { fontSize: 10, lineHeight: 13, fontWeight: '700' },
+  specialText: { fontSize: 10, lineHeight: 16, fontWeight: '700' },
   row: {
     flexDirection: 'row',
     alignItems: 'center',

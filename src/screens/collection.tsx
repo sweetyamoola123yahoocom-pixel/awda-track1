@@ -447,7 +447,7 @@ const styles = StyleSheet.create({
   },
   progress: { height: 12, borderRadius: radius.pill, backgroundColor: colors.tealDeep, overflow: 'hidden' },
   progressFill: { height: '100%', borderRadius: radius.pill, backgroundColor: colors.gold },
-  statsRow: { flexDirection: 'row', alignItems: 'center' },
+  statsRow: { flexDirection: 'row', alignItems: 'center', marginTop: space.sm },
   stat: { flex: 1 },
   statDivider: { width: 2, height: 40, backgroundColor: colors.tealSoft },
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: space.md },
