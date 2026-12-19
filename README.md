@@ -38,7 +38,8 @@ Free forever. No purchases.
 
 ## How to try it
 
-- **Android:** install the APK: `[APK LINK]`.
+- **Android:** install the APK: [download dhafra-guardians-v1.0-final.apk](https://github.com/sweetyamoola123yahoocom-pixel/dhafra-guardians-track1/releases/download/v1.0-final/dhafra-guardians-v1.0-final.apk)
+  (GitHub release v1.0-final; backup: [EAS build page](https://expo.dev/accounts/locdoms-team/projects/dhafra-guardians/builds/0aaae813-28f4-44c4-af64-e39f2f8b4bac)).
 - **Sign in** with the demo account from the submission form, or create an account (any email,
   6+ character password).
 - **At home?** Settings → **TEST MODE** lets you clean indoors and pretend to be inside a hotspot.

@@ -10,7 +10,8 @@ server, and rescue Al Dhafra wildlife that grows up through litter-themed quest 
 
 ## 1. Quick start
 
-1. **Install the Android APK:** `[APK LINK]` (final preview build). Allow "install unknown apps"
+1. **Install the Android APK:** [download dhafra-guardians-v1.0-final.apk](https://github.com/sweetyamoola123yahoocom-pixel/dhafra-guardians-track1/releases/download/v1.0-final/dhafra-guardians-v1.0-final.apk)
+   (GitHub release v1.0-final; backup: [EAS build page](https://expo.dev/accounts/locdoms-team/projects/dhafra-guardians/builds/0aaae813-28f4-44c4-af64-e39f2f8b4bac)). Allow "install unknown apps"
    when Android asks.
 2. **Sign in** with the demo account given in the submission form (or create an account: any
    email, password of 6+ characters, no confirmation email).
@@ -209,6 +210,15 @@ flowchart LR
 
 ## 6. Evidence from testing, and what we changed
 
+**Our 2 Milestone 3 testers** (college friends; feedback given in person and shown in our
+Milestone 3 video). Paraphrased, no names. It's only 2 people, so we treat it as direction,
+not proof.
+
+| Tester said | What we changed |
+|---|---|
+| **Tester 1:** rewards only for the top 10 players felt unfair; everyone should be able to win something, for example through progress milestones. | No top-10-only rewards. Every player's pets grow through their **own quest lines** (Baby → Half-grown → Adult, plus a title), so anyone who keeps cleaning progresses. |
+| **Tester 2:** the map looked too much like Google Maps; they wanted a simpler, stylised look. | Our **own pixel-art 3D map**: pixel buildings, roads and parks drawn by our script, and a **3D pixel guardian** who walks with you. |
+
 **Live data, 14–19 December** (from our database): 5 player accounts, 22 cleanup attempts
 (7 normal, 15 in test mode), 6 passed and 16 refused, 20 litter reports, 6 animals rescued.
 
@@ -230,8 +240,6 @@ The refusals show the checks working on real photos, for example:
 | Hotspot quest steps were impossible in towns with few players | Reported litter pins within 500 m also count (see trade-off below) |
 | Fully grown (Level 10) pets kept earning XP that went nowhere | Pets grow only through quest steps (+30 XP each: Level 4, 7, 10); Adult pets' lines complete |
 | Photo re-use was only caught for identical files | Perceptual fingerprints + 3-per-spot limit |
-
-_Tester quotes:_ [add quotes from testers here]
 
 ---
 
