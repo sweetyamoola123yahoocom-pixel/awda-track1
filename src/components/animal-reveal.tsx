@@ -185,6 +185,7 @@ export function AnimalReveal({ species, rarity, bonusLabel, pet, quest, onCollec
         <QuestCelebrate
           quest={quest}
           stage={pet?.stage}
+          level={pet?.level}
           onClose={() => {
             setShowQuest(false);
             if (pet?.grew) setShowGrew(true);

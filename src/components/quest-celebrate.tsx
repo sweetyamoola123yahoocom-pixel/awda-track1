@@ -22,20 +22,20 @@ import { GameButton } from '@/components/game-button';
 import { CheckIcon, StarIcon } from '@/components/icons';
 import { useI18n } from '@/i18n';
 import type { PetStage } from '@/lib/pets';
-import { pick, QUEST_LINES, type QuestOutcome } from '@/lib/quests';
+import { pick, type QuestOutcome } from '@/lib/quests';
 import { colors, radius, space } from '@/theme';
 
 type Props = {
   quest: QuestOutcome;
   /** The pet's growth stage now (from the XP reply); without it the animal's picture is shown. */
   stage?: PetStage | null;
+  /** The pet's level now (from the XP reply). */
+  level?: number | null;
   onClose: () => void;
 };
 
-export function QuestCelebrate({ quest, stage, onClose }: Props) {
+export function QuestCelebrate({ quest, stage, level, onClose }: Props) {
   const { t, lang, isRTL } = useI18n();
-  // A fully grown pet gets no XP reply, but we know it is an adult.
-  const shownStage = stage ?? (quest.max_level ? 'adult' : null);
   const burst = useSharedValue(0);
   const spin = useSharedValue(0);
 
@@ -64,8 +64,8 @@ export function QuestCelebrate({ quest, stage, onClose }: Props) {
               <Rays big={quest.line_done} />
             </Animated.View>
             <Animated.View entering={ZoomIn.delay(150).springify().damping(9).stiffness(130)}>
-              {shownStage ? (
-                <PetSprite species={quest.species} stage={shownStage} size={170} hop={1} />
+              {stage ? (
+                <PetSprite species={quest.species} stage={stage} size={170} hop={1} />
               ) : (
                 <AnimalArt species={quest.species} size={170} />
               )}
@@ -79,6 +79,9 @@ export function QuestCelebrate({ quest, stage, onClose }: Props) {
             <AppText variant="label" color={colors.sandLight} align="center">
               {t('questStepOf', { line: pick(quest.line, lang), n: quest.step_index + 1, total: quest.step_count })}
             </AppText>
+            <AppText variant="small" color={colors.sandLight} align="center">
+              {quest.line_done ? t('questLineGrown') : t('questGrowHint')}
+            </AppText>
             <View style={styles.stepRow}>
               <View style={styles.check}>
                 <CheckIcon size={16} color={colors.paper} />
@@ -88,26 +91,13 @@ export function QuestCelebrate({ quest, stage, onClose }: Props) {
               </AppText>
             </View>
             <View style={styles.chips}>
-              {quest.max_level
-                ? !quest.line_done && (
-                    // Fully grown pet: no XP, so show how close the title is instead.
-                    <View style={styles.xpChip}>
-                      <AppText variant="label" color={colors.ink} align="center">
-                        {t('questTitleProgress', {
-                          title: pick(QUEST_LINES[quest.species]?.title ?? quest.line, lang),
-                          done: quest.step_index + 1,
-                          total: quest.step_count,
-                        })}
-                      </AppText>
-                    </View>
-                  )
-                : quest.xp > 0 && (
-                    <View style={styles.xpChip}>
-                      <AppText variant="heading" color={colors.ink}>
-                        {t('xpGained', { xp: quest.xp })}
-                      </AppText>
-                    </View>
-                  )}
+              {quest.xp > 0 && (
+                <View style={styles.xpChip}>
+                  <AppText variant="heading" color={colors.ink}>
+                    {level ? t('questGrowChip', { xp: quest.xp, level }) : t('xpGained', { xp: quest.xp })}
+                  </AppText>
+                </View>
+              )}
               {quest.bonus && (
                 <View style={styles.bonusChip}>
                   <StarIcon size={14} color={colors.goldDeep} />

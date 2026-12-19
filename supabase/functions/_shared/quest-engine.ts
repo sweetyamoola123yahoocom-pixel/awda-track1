@@ -36,13 +36,19 @@ export type QuestOutcome = {
   step_done: boolean;
   line_done: boolean;
   bonus: boolean;
-  xp: number; // quest XP from this action (0 if the step isn't finished yet, or the pet is max level)
+  xp: number; // growth XP from this action (only when a step completes; see QUEST_XP)
   title: QuestText | null; // earned when the line is complete
-  max_level: boolean; // the pet is fully grown: no XP, the line still gives the title
 };
 
-/** Pets stop at this level (same as public.pet_level in the database): they get no more XP. */
+/** Pets stop at this level (same as public.pet_level in the database: level = 1 + xp / 10). */
 export const MAX_PET_LEVEL = 10;
+/** XP of a Level 10 pet. */
+export const MAX_PET_XP = (MAX_PET_LEVEL - 1) * 10;
+
+/** Growth XP for finishing step `stepIndex` (0-based): tops the pet up to that step's level,
+ *  never above Level 10. A fresh pet gets exactly QUEST_XP.step per step. */
+export const growthXp = (stepIndex: number, petXp: number) =>
+  Math.max(0, Math.min(MAX_PET_XP, QUEST_XP.step * (stepIndex + 1)) - Math.max(0, petXp));
 
 const WEEK_MS = 7 * 86_400_000;
 
@@ -129,9 +135,9 @@ export function applyEvent(species: string, state: QuestState, ev: QuestEvent | 
 
   const stepDone = progress >= step.count;
   const lineDone = stepDone && state.step === line.steps.length - 1;
-  // "Counts double" on a 1-step goal can't count twice, so it doubles the step XP instead.
-  const doubleXp = bonus && step.bonus!.effect === 'double' && step.count === 1;
-  const xp = stepDone ? QUEST_XP.step * (doubleXp ? 2 : 1) + (lineDone ? QUEST_XP.line : 0) : 0;
+  // Growth XP for a fresh pet; progressQuest tops it up from the pet's real XP. ("Counts double"
+  // on a 1-step goal can't count twice: it is just a bonus star.)
+  const xp = stepDone ? QUEST_XP.step : 0;
 
   const next: QuestState = stepDone
     ? { step: state.step + 1, progress: 0, seen: [], times: [] }
@@ -150,7 +156,6 @@ export function applyEvent(species: string, state: QuestState, ev: QuestEvent | 
     bonus,
     xp,
     title: lineDone ? line.title : null,
-    max_level: false,
   };
   return { next, outcome };
 }
@@ -164,12 +169,17 @@ export async function progressQuest(t: Tables, userId: string, ev: QuestEvent | 
   try {
     const { data: pet } = await admin
       .from(t.pets)
-      .select('species, level')
+      .select('species, level, xp')
       .eq('user_id', userId)
       .eq('equipped', true)
       .maybeSingle();
     if (!pet) return null;
     const species = pet.species as string;
+    // An Adult pet is fully grown: its line counts as complete (title earned) and never moves again.
+    if ((pet.level ?? 0) >= MAX_PET_LEVEL) {
+      await completeLineIfAdult(t, userId, species, pet.level);
+      return null;
+    }
     const { data: row } = await admin
       .from(t.quests)
       .select('step, progress, state')
@@ -187,9 +197,11 @@ export async function progressQuest(t: Tables, userId: string, ev: QuestEvent | 
     const result = applyEvent(species, state, ev);
     if (!result) return null;
     const { next } = result;
-    // A fully grown pet's quest still moves (and still gives the title), but gives no XP.
-    const outcome: QuestOutcome =
-      (pet.level ?? 0) >= MAX_PET_LEVEL ? { ...result.outcome, xp: 0, max_level: true } : result.outcome;
+    // The only way pets grow: a finished step tops the pet up to that step's level.
+    const outcome: QuestOutcome = {
+      ...result.outcome,
+      xp: result.outcome.step_done ? growthXp(result.outcome.step_index, pet.xp ?? 0) : 0,
+    };
     const now = new Date().toISOString();
     const { error } = await admin.from(t.quests).upsert(
       {
@@ -211,6 +223,30 @@ export async function progressQuest(t: Tables, userId: string, ev: QuestEvent | 
   } catch (e) {
     console.error('quest progress failed', e);
     return null;
+  }
+}
+
+/** Marks the line of an Adult (Level 10) pet as complete, so it shows fully completed with its title.
+ *  Does nothing for younger pets or lines already complete. Never throws. */
+export async function completeLineIfAdult(t: Tables, userId: string, species: string, level: number) {
+  try {
+    const line = QUEST_LINES[species];
+    if (!line || level < MAX_PET_LEVEL) return;
+    const { data: row } = await admin
+      .from(t.quests)
+      .select('step, completed_at')
+      .eq('user_id', userId)
+      .eq('species', species)
+      .maybeSingle();
+    if (row && row.step >= line.steps.length && row.completed_at) return;
+    const now = new Date().toISOString();
+    const { error } = await admin.from(t.quests).upsert(
+      { user_id: userId, species, step: line.steps.length, progress: 0, state: {}, completed_at: now, updated_at: now },
+      { onConflict: 'user_id,species' },
+    );
+    if (error) console.error('completing quest line failed', error);
+  } catch (e) {
+    console.error('completing quest line failed', e);
   }
 }
 

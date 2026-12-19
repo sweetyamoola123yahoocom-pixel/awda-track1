@@ -9,7 +9,7 @@
 // { action: 'reset' }                → wipe the player's demo collection and demo quests
 // Replies with the demo pets and demo quest progress (never the real ones).
 // When the ALLOW_TEST_MODE secret is not "true", every call is refused.
-import { awardPetXp, DEMO, progressQuest } from '../_shared/quest-engine.ts';
+import { awardPetXp, completeLineIfAdult, DEMO, progressQuest } from '../_shared/quest-engine.ts';
 import { admin, getCaller, json, preflight } from '../_shared/server.ts';
 
 const DEMO_XP = 50;
@@ -66,13 +66,15 @@ Deno.serve(async (req) => {
         const { data: pet, error } = await admin.rpc('demo_award_pet_xp', { p_user: user.id, p_amount: DEMO_XP });
         if (error) throw error;
         if (!pet) return json({ error: 'no_pet' }, 400);
+        // If this made the demo pet an Adult, its quest line counts as complete (title earned).
+        await completeLineIfAdult(DEMO, user.id, pet.species, pet.level);
         return json({ status: 'ok', pet: { ...pet, multiplier: 1 }, pets: await pets(), quests: await quests() });
       }
 
       case 'complete_step': {
         const quest = await progressQuest(DEMO, user.id, 'force');
         if (!quest) return json({ error: 'no_quest_step' }, 400);
-        // No XP once the demo pet is max level (quest.xp is 0 then); the title still counts.
+        // Grows the demo pet exactly like a real step: step 1 -> Level 4, 2 -> 7, 3 -> 10 (Adult).
         const pet = await awardPetXp(DEMO, user.id, quest.xp);
         return json({
           status: 'ok',

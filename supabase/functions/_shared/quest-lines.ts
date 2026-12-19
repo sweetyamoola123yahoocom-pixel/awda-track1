@@ -19,8 +19,13 @@
 //   sunrise_sunset  a cleanup around sunrise or sunset, while it is light
 //   week            `count` cleanups within 7 days
 // Bonuses (optional): when the cleanup/report is on a beach, in the desert, near water, in a hotspot
-// (or near a reported pin, as above) or in an Al Dhafra special zone. "double" = counts twice (or, if the step needs only 1, double step XP);
+// (or near a reported pin, as above) or in an Al Dhafra special zone. "double" = counts twice (on a
+// step that needs only 1, it is just a bonus star: growth XP is fixed, see QUEST_XP);
 // "instant" = completes the step at once.
+//
+// GROWTH: pets grow ONLY through their quest line. Cleanups give no XP by themselves; they count
+// toward steps. Each completed step gives QUEST_XP.step: step 1 -> Level 4, step 2 -> Level 7,
+// step 3 -> Level 10 (Adult) and the title. An Adult pet's line counts as complete.
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type QuestText = { en: string; ar: string };
@@ -80,12 +85,10 @@ export type QuestLine = {
 };
 
 export const QUEST_XP = {
-  /** Every verified cleanup, for the equipped pet. */
-  cleanup: 5,
-  /** Each completed step. */
-  step: 20,
-  /** Extra for completing the whole line. */
-  line: 60,
+  /** Each completed step (10 XP = 1 level, so 3 steps take a pet from Level 1 to Level 10).
+   *  A pet that already had XP from older rules is topped up to the step's level instead
+   *  (after step n it has at least n x 30 XP), so steps never skip ahead. */
+  step: 30,
 };
 
 /** "Different places" must be at least this far apart (unless a step sets apart_m). */
@@ -136,7 +139,7 @@ export const QUEST_LINES: Record<string, QuestLine> = {
         bonus: {
           when: 'beach',
           effect: 'double',
-          text: { en: 'On a beach: double XP', ar: 'على الشاطئ: نقاط خبرة مضاعفة' },
+          text: { en: 'On a beach: bonus star', ar: 'على الشاطئ: نجمة مكافأة' },
         },
         safety: BEACH_SAFETY,
         fact: {
@@ -178,7 +181,7 @@ export const QUEST_LINES: Record<string, QuestLine> = {
         bonus: {
           when: 'near_water',
           effect: 'double',
-          text: { en: 'Near water: double XP', ar: 'قرب الماء: نقاط خبرة مضاعفة' },
+          text: { en: 'Near water: bonus star', ar: 'قرب الماء: نجمة مكافأة' },
         },
         safety: {
           en: 'Take the photo from a safe spot. No need to go near the water’s edge.',
@@ -332,8 +335,8 @@ export const QUEST_LINES: Record<string, QuestLine> = {
           when: 'hotspot',
           effect: 'double',
           text: {
-            en: 'In a hotspot (or within 500 m of a reported litter pin): double XP',
-            ar: 'في نقطة ساخنة (أو على بُعد ٥٠٠ م من دبوس نفايات مُبلّغ عنها): نقاط خبرة مضاعفة',
+            en: 'In a hotspot (or within 500 m of a reported litter pin): bonus star',
+            ar: 'في نقطة ساخنة (أو على بُعد ٥٠٠ م من دبوس نفايات مُبلّغ عنها): نجمة مكافأة',
           },
         },
         fact: {
@@ -417,7 +420,7 @@ export const QUEST_LINES: Record<string, QuestLine> = {
         bonus: {
           when: 'desert',
           effect: 'double',
-          text: { en: 'In the desert: double XP', ar: 'في الصحراء: نقاط خبرة مضاعفة' },
+          text: { en: 'In the desert: bonus star', ar: 'في الصحراء: نجمة مكافأة' },
         },
         fact: {
           en: 'Dhubs warm up in the morning sun and shelter in their burrows during the hottest hours.',
@@ -462,7 +465,7 @@ export const QUEST_LINES: Record<string, QuestLine> = {
         bonus: {
           when: 'beach',
           effect: 'double',
-          text: { en: 'On a beach: double XP', ar: 'على الشاطئ: نقاط خبرة مضاعفة' },
+          text: { en: 'On a beach: bonus star', ar: 'على الشاطئ: نجمة مكافأة' },
         },
         safety: BEACH_SAFETY,
         fact: {

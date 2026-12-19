@@ -6,23 +6,23 @@ import { AppText } from '@/components/app-text';
 import { CheckIcon, StarIcon } from '@/components/icons';
 import { useI18n } from '@/i18n';
 import type { SpeciesId } from '@/lib/animals';
-import { pick, questLine, QUEST_XP, stepsDone, type QuestProgress } from '@/lib/quests';
+import { levelAfterStep, pick, questLine, QUEST_XP, stepsDone, type QuestProgress } from '@/lib/quests';
 import { colors, radius, space } from '@/theme';
 
 export function QuestPanel({
   species,
   progress,
-  maxLevel = false,
+  grown = false,
 }: {
   species: SpeciesId;
   progress: QuestProgress | undefined;
-  /** The pet is fully grown: the quest gives the title only, so no XP amounts are shown. */
-  maxLevel?: boolean;
+  /** The pet is an Adult (Level 10): its line shows as fully completed, title earned. */
+  grown?: boolean;
 }) {
   const { t, lang } = useI18n();
   const line = questLine(species);
   if (!line) return null;
-  const done = stepsDone(species, progress);
+  const done = stepsDone(species, progress, grown);
   const complete = done >= line.steps.length;
   const factStep = line.steps[Math.min(done, line.steps.length - 1)];
 
@@ -40,17 +40,13 @@ export function QuestPanel({
       {complete ? (
         <View style={styles.titleBadge}>
           <StarIcon size={14} color={colors.goldDeep} />
-          <AppText variant="label" color={colors.goldDeep}>
-            {t('questTitleEarned', { title: pick(line.title, lang) })}
+          <AppText variant="label" color={colors.goldDeep} style={styles.flex}>
+            {t('questCompleteGrown')} · {t('questTitleEarned', { title: pick(line.title, lang) })}
           </AppText>
         </View>
-      ) : maxLevel ? (
-        <AppText variant="small" color={colors.goldDeep}>
-          {t('questMaxLevel')}
-        </AppText>
       ) : (
         <AppText variant="small" color={colors.inkSoft}>
-          {t('questRewards', { step: QUEST_XP.step, line: QUEST_XP.line, title: pick(line.title, lang) })}
+          {t('questRewards', { step: QUEST_XP.step, title: pick(line.title, lang) })}
         </AppText>
       )}
 
@@ -72,6 +68,9 @@ export function QuestPanel({
             <View style={styles.flex}>
               <AppText variant="label" color={isDone ? colors.inkSoft : colors.ink}>
                 {pick(step.text, lang)}
+              </AppText>
+              <AppText variant="small" color={isDone ? colors.inkSoft : colors.goldDeep}>
+                {t('questStepGrow', { xp: QUEST_XP.step, level: levelAfterStep(i) })}
               </AppText>
               {isCurrent && step.count > 1 && (
                 <View style={styles.barRow}>

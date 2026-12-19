@@ -1,12 +1,13 @@
 // verify-cleanup: checks a BEFORE + AFTER photo pair and, on a pass, rescues an animal.
 // Clean anywhere outdoors = normal odds; inside your zone = better; inside a special Al Dhafra zone = best.
-// XP: +5 for the equipped pet, plus quest XP when the cleanup moves its quest line forward.
+// XP: pets grow ONLY through their quest line. A cleanup gives the equipped pet XP only when it
+// completes a quest step (see QUEST_XP in _shared/quest-lines.ts).
 // Order: cheap checks first (time, reused photos), then Gemini.
 import { rollAnimal, type Habitat, type Tier } from '../_shared/animals.ts';
 import { dayWindows } from '../_shared/daylight.ts';
 import { askGeminiJson, GeminiError } from '../_shared/gemini.ts';
 import { awardPetXp, progressQuest, REAL } from '../_shared/quest-engine.ts';
-import { PIN_HOTSPOT_M, QUEST_LITTER, QUEST_SCENES, QUEST_XP } from '../_shared/quest-lines.ts';
+import { PIN_HOTSPOT_M, QUEST_LITTER, QUEST_SCENES } from '../_shared/quest-lines.ts';
 import {
   admin,
   distanceMeters,
@@ -23,7 +24,6 @@ const MAX_AGE_MS = 30 * 60 * 1000; // BEFORE upload → now
 const SPECIAL_COOLDOWN_MS = 12 * 60 * 60 * 1000; // special-zone odds once per zone per player per 12 h
 const REPORT_CLEAR_RADIUS_M = 100; // a passed cleanup clears reported litter this close
 const DAILY_ATTEMPT_LIMIT = 10; // finished cleanup attempts (pass or fail) per player per UAE day
-const PET_XP_BASE = QUEST_XP.cleanup; // +5 for the equipped pet per verified cleanup (quests give the rest)
 const ABU_DHABI = { lat: 24.4539, lng: 54.3773 }; // sun times when the phone sent no location
 const UAE_OFFSET_MS = 4 * 60 * 60 * 1000; // UAE time is UTC+4 all year
 
@@ -317,8 +317,8 @@ Deno.serve(async (req) => {
     sunriseSunset: sky.sunriseSunset,
   });
 
-  // XP for the equipped pet: +5 per cleanup plus any quest XP (none once it is max level).
-  const pet = await awardPetXp(REAL, user.id, PET_XP_BASE + (quest?.xp ?? 0));
+  // Growth XP only when this cleanup completed a quest step (none for an Adult pet).
+  const pet = await awardPetXp(REAL, user.id, quest?.xp ?? 0);
 
   return json({
     status: 'passed',

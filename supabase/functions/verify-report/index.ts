@@ -181,7 +181,7 @@ Deno.serve(async (req) => {
     evening: false,
     sunriseSunset: false,
   });
-  // Quest XP only (none once the pet is max level).
+  // Growth XP only when this report completed a quest step (none for an Adult pet).
   const xp = quest ? await awardPetXp(REAL, user.id, quest.xp) : null;
   const pet = xp ? { ...xp, multiplier: 1 } : null;
 

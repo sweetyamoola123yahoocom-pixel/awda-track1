@@ -32,20 +32,21 @@ export type QuestOutcome = {
   bonus: boolean;
   xp: number;
   title: QuestText | null;
-  /** The pet is fully grown: no XP, the quest line still gives the title. (Missing from older servers.) */
-  max_level?: boolean;
 };
 
 export const questLine = (species: SpeciesId): QuestLine | undefined => QUEST_LINES[species];
 
 export const pick = (text: QuestText, lang: string) => (lang === 'ar' ? text.ar : text.en);
 
-/** Steps done so far (0 … number of steps). */
-export function stepsDone(species: SpeciesId, p: QuestProgress | undefined): number {
+/** Steps done so far (0 … number of steps). An Adult (fully grown) pet's line counts as complete. */
+export function stepsDone(species: SpeciesId, p: QuestProgress | undefined, grown = false): number {
   const line = questLine(species);
   if (!line) return 0;
-  return Math.min(p?.step ?? 0, line.steps.length);
+  return grown ? line.steps.length : Math.min(p?.step ?? 0, line.steps.length);
 }
+
+/** The level a fresh pet reaches by finishing step `i` (0-based): 4, 7, 10 (10 XP per level). */
+export const levelAfterStep = (i: number) => Math.min(10, 1 + (QUEST_XP.step * (i + 1)) / 10);
 
 export async function loadQuests(): Promise<QuestProgress[]> {
   const { data, error } = await supabase.from('pet_quests').select('species, step, progress, completed_at');

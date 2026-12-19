@@ -147,7 +147,8 @@ export function CollectionScreen() {
   const equippedPet = stats ? Object.values(stats.pets).find((p) => p.equipped) ?? null : null;
   const equippedQuestDone =
     !!stats && !!equippedPet &&
-    stepsDone(equippedPet.species, stats.quests[equippedPet.species]) >= (questLine(equippedPet.species)?.steps.length ?? 0);
+    stepsDone(equippedPet.species, stats.quests[equippedPet.species], equippedPet.level >= MAX_LEVEL) >=
+      (questLine(equippedPet.species)?.steps.length ?? 0);
 
   async function onEquip(species: SpeciesId) {
     if (busy) return;
@@ -335,7 +336,7 @@ export function CollectionScreen() {
         <QuestSheet
           species={questFor}
           quest={stats.quests[questFor]}
-          maxLevel={(stats.pets[questFor]?.level ?? 0) >= MAX_LEVEL}
+          grown={(stats.pets[questFor]?.level ?? 0) >= MAX_LEVEL}
           onClose={() => setQuestFor(null)}
         />
       )}
@@ -371,12 +372,12 @@ function XpBar({ pet, height = 8 }: { pet: Pet; height?: number }) {
 function QuestSheet({
   species,
   quest,
-  maxLevel,
+  grown,
   onClose,
 }: {
   species: SpeciesId;
   quest: QuestProgress | undefined;
-  maxLevel: boolean;
+  grown: boolean;
   onClose: () => void;
 }) {
   const { t, isRTL } = useI18n();
@@ -390,7 +391,7 @@ function QuestSheet({
           { paddingBottom: insets.bottom + space.lg, direction: isRTL ? 'rtl' : 'ltr' },
         ]}>
         <ScrollView contentContainerStyle={styles.sheetContent}>
-          <QuestPanel species={species} progress={quest} maxLevel={maxLevel} />
+          <QuestPanel species={species} progress={quest} grown={grown} />
         </ScrollView>
         <GameButton label={t('close')} tone="sand" size="md" onPress={onClose} />
       </View>
@@ -446,11 +447,11 @@ function EquippedCard({
         </AppText>
       ) : (
         <AppText variant="small" color={colors.inkSoft}>
-          {t('equippedHint', { base: QUEST_XP.cleanup, step: QUEST_XP.step, line: QUEST_XP.line })}
+          {t('equippedHint', { step: QUEST_XP.step })}
         </AppText>
       )}
       <View style={styles.questBox}>
-        <QuestPanel species={pet.species} progress={quest} maxLevel={maxed} />
+        <QuestPanel species={pet.species} progress={quest} grown={maxed} />
       </View>
       {showTestButton && (
         <GameButton label={t('testAddXp')} tone="sand" size="md" loading={busy} onPress={onTestXp} />
@@ -520,11 +521,14 @@ function AnimalCard({
               accessibilityRole="button"
               onPress={onQuest}
               style={({ pressed }) => [styles.questChip, pressed && styles.pressed]}>
-              {stepsDone(animal.id, quest) >= (questLine(animal.id)?.steps.length ?? 0) && (
+              {stepsDone(animal.id, quest, level >= MAX_LEVEL) >= (questLine(animal.id)?.steps.length ?? 0) && (
                 <StarIcon size={12} color={colors.goldDeep} />
               )}
               <AppText variant="label" color={colors.teal}>
-                {t('questChip', { done: stepsDone(animal.id, quest), total: questLine(animal.id)?.steps.length ?? 0 })}
+                {t('questChip', {
+                  done: stepsDone(animal.id, quest, level >= MAX_LEVEL),
+                  total: questLine(animal.id)?.steps.length ?? 0,
+                })}
               </AppText>
             </Pressable>
           )}
