@@ -40,7 +40,7 @@ export function GameMap({
   const [map, setMap] = useState<L.Map | null>(null);
 
   // In browsers the map is flat, north-up and locked on the player: nothing to reset.
-  useImperativeHandle(ref, () => ({ resetCamera: () => {} }), []);
+  useImperativeHandle(ref, () => ({ resetCamera: () => {}, turnTo: () => {} }), []);
   useEffect(() => onHeading(0), [onHeading]);
   useEffect(() => {
     if (map) map.setView([me.latitude, me.longitude], FOLLOW_ZOOM);

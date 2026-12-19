@@ -4,6 +4,7 @@
 // Never import this file directly: game-map.tsx loads it only when WebView is available.
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ComponentType, type Ref } from 'react';
 import { Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 
 import { GuardianSprite } from '@/components/art/guardian';
@@ -11,7 +12,7 @@ import { useI18n } from '@/i18n';
 import { isWalking, NAV_CAMERA, useFacing } from '@/lib/nav-camera';
 import { hotspotSub } from '@/lib/zones';
 
-import { LABEL_BOX, LABEL_NEAR_M, PLAYER_BOX, type GameMapProps } from './game-map-types';
+import { LABEL_BOX, LABEL_NEAR_M, PLAYER_BOX, TURN_MS, type GameMapProps } from './game-map-types';
 import { GoogleGameMap } from './google-map';
 import { PIXEL_MAP_HTML } from './pixel-map-html';
 import { FLAG_SVG, GUARDIAN_SVG } from './web-art';
@@ -85,7 +86,15 @@ function PixelMap({
 
   // The page owns the camera (finger orbit + pinch) and tells us its bearing.
   const [bearing, setBearing] = useState<number>(NAV_CAMERA.bearing);
-  useImperativeHandle(ref, () => ({ resetCamera: () => send({ type: 'reset' }) }), [send]);
+  const reduceMotion = useReducedMotion();
+  useImperativeHandle(
+    ref,
+    () => ({
+      resetCamera: () => send({ type: 'reset' }),
+      turnTo: (deg: number) => send({ type: 'turn', bearing: deg, duration: reduceMotion ? 0 : TURN_MS }),
+    }),
+    [send, reduceMotion],
+  );
 
   const top = Math.round(mapHeight * NAV_CAMERA.playerFromTop);
   const playerY = top + (mapHeight - top) / 2; // screen point the camera centres on
@@ -104,6 +113,7 @@ function PixelMap({
       type: 'data',
       selectedId,
       targetId,
+      reduceMotion,
       rules: { nearM: LABEL_NEAR_M, box: LABEL_BOX, playerBox: PLAYER_BOX },
       zones: zones.map((z) => ({
         id: z.id,
@@ -117,7 +127,7 @@ function PixelMap({
       reports: reports.map((r) => ({ id: r.id, lat: r.lat, lng: r.lng })),
       minute,
     });
-  }, [zones, reports, selectedId, targetId, lang, t, send, minute]);
+  }, [zones, reports, selectedId, targetId, reduceMotion, lang, t, send, minute]);
 
   // The camera follows the guardian; the app draws him (sharp sprite) where the camera centres.
   const walking = isWalking(motion);

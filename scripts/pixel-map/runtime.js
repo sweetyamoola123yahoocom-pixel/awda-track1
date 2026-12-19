@@ -93,6 +93,7 @@
       lawns: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       hs: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       'hs-c': { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+      'hs-burst': { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
     },
     light: { anchor: 'viewport', color: '#FFF3DD', intensity: 0.38, position: [1.3, 210, 35] },
     layers: [
@@ -198,6 +199,16 @@
         paint: {
           'line-color': ['case', ['get', 'special'], '#C99A1E', '#0F5257'],
           'line-width': ['case', ['get', 'target'], 7, 4],
+        },
+      },
+      {
+        id: 'hs-burst',
+        type: 'line',
+        source: 'hs-burst',
+        paint: {
+          'line-color': ['case', ['get', 'special'], '#F2C94C', '#3FC1BC'],
+          'line-width': 8,
+          'line-opacity': ['get', 'o'],
         },
       },
     ]
@@ -705,6 +716,37 @@
     map.getSource('hs-c').setData({ type: 'FeatureCollection', features: c });
   }
 
+  // A newly chosen target's ring pulses out once (a ring growing and fading, in chunky pixels).
+  var BURST_MS = 1100;
+  var burst = null;
+  var burstShown = false;
+  function updateBurst() {
+    var src = map && map.getSource('hs-burst');
+    if (!src) return;
+    var z = burst && zones.find(function (x) {
+      return x.id === burst.id;
+    });
+    var k = burst ? (Date.now() - burst.start) / BURST_MS : 1;
+    if (!z || k >= 1) {
+      burst = null;
+      if (burstShown) src.setData({ type: 'FeatureCollection', features: [] });
+      burstShown = false;
+      return;
+    }
+    var e = 1 - Math.pow(1 - k, 3);
+    src.setData({
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          properties: { special: !!z.is_special, o: 1 - k },
+          geometry: { type: 'LineString', coordinates: circleRing(z, z.radius_m * (1 + 0.45 * e)) },
+        },
+      ],
+    });
+    burstShown = true;
+  }
+
   // Totems bob gently; the target's glow pulses brighter.
   var pulseStart = Date.now();
   function animateHotspots() {
@@ -778,7 +820,9 @@
   function setData(m) {
     zones = m.zones || [];
     selectedId = m.selectedId || null;
-    targetId = m.targetId || null;
+    var newTarget = m.targetId || null;
+    if (newTarget && newTarget !== targetId && !m.reduceMotion) burst = { id: newTarget, start: Date.now() };
+    targetId = newTarget;
     if (m.rules) rules = m.rules;
     markers.forEach(function (mk) {
       mk.remove();
@@ -822,6 +866,10 @@
   var pinchDist = 0;
   var turning = false;
   var lastReported = null;
+  var tween = null; // a timed glide of the bearing: { from, to, start, dur }
+  function easeInOut(p) {
+    return p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+  }
 
   function norm(d) {
     return ((d % 360) + 360) % 360;
@@ -847,6 +895,14 @@
       cam.center = [cam.center[0] + dx * k, cam.center[1] + dy * k];
       moved = true;
     }
+    if (tween) {
+      var tp = Math.min(1, (Date.now() - tween.start) / tween.dur);
+      goal.bearing = norm(tween.from + (tween.to - tween.from) * easeInOut(tp));
+      cam.bearing = goal.bearing;
+      moved = true;
+      if (tp >= 1) tween = null;
+    }
+    updateBurst();
     var db = diff(goal.bearing, cam.bearing);
     if (Math.abs(db) > 0.05) {
       cam.bearing = norm(cam.bearing + (turning ? db : db * 0.2));
@@ -895,6 +951,7 @@
       if (p.length === 1) {
         if (!turning && Math.hypot(f.x - f.sx, f.y - f.sy) < 8) return; // still a tap
         turning = true;
+        tween = null;
         var c = playerPoint();
         var r = Math.hypot(f.x - c.x, f.y - c.y);
         var d;
@@ -951,6 +1008,14 @@
       goal.center = m.center;
       playerAt = m.center;
       cam.padTop = m.padTop || 0;
+    } else if (m.type === 'turn') {
+      if (!m.duration) {
+        tween = null;
+        goal.bearing = norm(m.bearing);
+        cam.bearing = goal.bearing;
+      } else {
+        tween = { from: cam.bearing, to: cam.bearing + diff(m.bearing, cam.bearing), start: Date.now(), dur: m.duration };
+      }
     } else if (m.type === 'reset') {
       goal.bearing = INIT.bearing || 0;
       goal.zoom = BASE_ZOOM;

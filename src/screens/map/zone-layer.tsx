@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useReducedMotion } from 'react-native-reanimated';
 import { StyleSheet, View } from 'react-native';
 import { Circle, Marker } from 'react-native-maps';
 
@@ -39,6 +40,7 @@ export function ZoneLayer({ zones, reports, selectedId, targetId, labelIds, onSe
           />
         );
       })}
+      <TargetBurst zone={zones.find((z) => z.id === targetId) ?? null} />
       {zones
         .filter((z) => labelIds.has(z.id))
         .map((z) => (
@@ -55,6 +57,38 @@ export function ZoneLayer({ zones, reports, selectedId, targetId, labelIds, onSe
         </FrozenMarker>
       ))}
     </>
+  );
+}
+
+/** When a new target is chosen, a ring grows out of it and fades, once (skipped with Reduce Motion). */
+function TargetBurst({ zone }: { zone: Zone | null }) {
+  const reduceMotion = useReducedMotion();
+  const [k, setK] = useState<number | null>(null);
+  const id = zone?.id ?? null;
+  useEffect(() => {
+    if (!id || reduceMotion) return;
+    const start = Date.now();
+    let raf = 0;
+    const step = () => {
+      const p = (Date.now() - start) / 1100;
+      setK(p >= 1 ? null : p);
+      if (p < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [id, reduceMotion]);
+  if (!zone || k == null) return null;
+  const e = 1 - (1 - k) ** 3;
+  const special = zone.is_special;
+  return (
+    <Circle
+      center={{ latitude: zone.lat, longitude: zone.lng }}
+      radius={zone.radius_m * (1 + 0.45 * e)}
+      strokeWidth={6}
+      strokeColor={special ? `rgba(242,201,76,${(1 - k).toFixed(2)})` : `rgba(63,193,188,${(1 - k).toFixed(2)})`}
+      fillColor="transparent"
+      zIndex={3}
+    />
   );
 }
 

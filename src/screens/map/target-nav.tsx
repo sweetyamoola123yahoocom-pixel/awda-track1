@@ -2,7 +2,18 @@
 // and a chip with its name, live distance and time left (or "You're in the hotspot!").
 import { useEffect } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  FadeIn,
+  FadeInUp,
+  FadeOut,
+  FadeOutUp,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 
 import { AppText } from '@/components/app-text';
@@ -53,11 +64,15 @@ export function TargetNav({ target, me, heading, screen, player, bounds, chipTop
   const gold = target.is_special;
   const name = lang === 'ar' ? target.name_ar : target.name_en;
 
+  // Appears with a fade (chip also slides down a little) and fades away when cleared; these
+  // layout animations run on the UI thread and follow the system's Reduce Motion setting.
   return (
     <>
       {!inside && (
         <Animated.View
           pointerEvents="none"
+          entering={FadeIn.duration(320).delay(120)}
+          exiting={FadeOut.duration(200)}
           style={[styles.arrow, { left: x - ARROW / 2, top: y - ARROW / 2 }, pulseStyle]}>
           <Svg width={ARROW} height={ARROW} viewBox="0 0 54 54" style={{ transform: [{ rotate: `${rel}deg` }] }}>
             <Path
@@ -72,7 +87,11 @@ export function TargetNav({ target, me, heading, screen, player, bounds, chipTop
         </Animated.View>
       )}
 
-      <View style={[styles.chipWrap, { top: chipTop }]} pointerEvents="box-none">
+      <Animated.View
+        entering={FadeInUp.duration(300).easing(Easing.out(Easing.cubic))}
+        exiting={FadeOutUp.duration(220)}
+        style={[styles.chipWrap, { top: chipTop }]}
+        pointerEvents="box-none">
         <View style={[styles.chip, gold ? styles.chipGold : styles.chipTeal, inside && styles.chipInside]}>
           {gold ? <StarIcon size={18} color={colors.goldDeep} /> : <View style={styles.dot} />}
           <View style={styles.flex}>
@@ -97,7 +116,7 @@ export function TargetNav({ target, me, heading, screen, player, bounds, chipTop
             <CloseIcon size={14} color={gold ? colors.goldDeep : colors.teal} />
           </Pressable>
         </View>
-      </View>
+      </Animated.View>
     </>
   );
 }

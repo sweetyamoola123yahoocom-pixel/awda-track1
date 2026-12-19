@@ -5,8 +5,16 @@ import type { Motion } from '@/lib/nav-camera';
 import type { Report, Zone } from '@/lib/zones';
 import type { LatLng } from '@/utils/geo';
 
-/** The camera stays on the player; the only action is putting it back to its start angle and zoom. */
-export type GameMapHandle = { resetCamera: () => void };
+/** The camera stays on the player; these turn it (gliding, or instantly with Reduce Motion). */
+export type GameMapHandle = {
+  /** Back to the start angle and zoom. */
+  resetCamera: () => void;
+  /** Glide round (~700 ms) to face this compass bearing. */
+  turnTo: (bearing: number) => void;
+};
+
+/** How long the camera takes to glide round to a new target. */
+export const TURN_MS = 700;
 
 export type GameMapProps = {
   ref?: Ref<GameMapHandle>;

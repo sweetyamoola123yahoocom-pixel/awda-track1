@@ -3,6 +3,7 @@ import * as Location from 'expo-location';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle as SvgCircle, Path } from 'react-native-svg';
 
@@ -17,7 +18,7 @@ import { NAV_CAMERA, type Motion } from '@/lib/nav-camera';
 import { useTestMode } from '@/lib/settings';
 import { loadHotspots, loadReports, msLeft, type Report, type Zone } from '@/lib/zones';
 import { colors, radius, space } from '@/theme';
-import type { LatLng } from '@/utils/geo';
+import { bearingDeg, type LatLng } from '@/utils/geo';
 
 import { GameMap, type GameMapHandle } from './game-map';
 import { HotspotsList } from './hotspots-list';
@@ -175,6 +176,8 @@ export function MapScreen() {
     setTargetId(z.id);
     setShowList(false);
     setSelection(null);
+    // The camera glides round to face the new target.
+    if (me) mapRef.current?.turnTo(bearingDeg(me, { latitude: z.lat, longitude: z.lng }));
   }
 
   // ⚠️ TEST MODE: make hotspots move / rotate right now.
@@ -350,7 +353,7 @@ export function MapScreen() {
       {/* Side: the Hotspots list */}
       {!selection && (
         <View style={[styles.side, { bottom: insets.bottom + 132 }]} pointerEvents="box-none">
-          <RoundButton label={t('hotspots')} onPress={() => setShowList(true)} tone="gold">
+          <RoundButton label={t('hotspots')} onPress={() => setShowList(true)} tone="gold" bounce>
             <HotspotGlyph />
           </RoundButton>
           <AppText variant="small" color={colors.goldDeep} align="center" style={styles.sideLabel}>
@@ -460,15 +463,35 @@ function RoundButton({
   label,
   onPress,
   tone,
+  bounce = false,
   children,
 }: {
   label: string;
   onPress: () => void;
   tone: 'teal' | 'sand' | 'gold';
+  /** Squash on press and bounce back (runs on the UI thread). */
+  bounce?: boolean;
   children: React.ReactNode;
 }) {
   const bg = tone === 'teal' ? colors.teal : tone === 'gold' ? colors.goldGlow : colors.paper;
   const border = tone === 'teal' ? colors.tealDeep : tone === 'gold' ? colors.gold : colors.sandDeep;
+  const scale = useSharedValue(1);
+  const bounceStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+  if (bounce) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        onPress={onPress}
+        onPressIn={() => scale.set(withTiming(0.86, { duration: 90 }))}
+        onPressOut={() =>
+          scale.set(withSequence(withSpring(1.08, { damping: 6, stiffness: 420 }), withSpring(1, { damping: 12, stiffness: 300 })))
+        }
+        hitSlop={6}>
+        <Animated.View style={[styles.round, { backgroundColor: bg, borderColor: border }, bounceStyle]}>{children}</Animated.View>
+      </Pressable>
+    );
+  }
   return (
     <Pressable
       accessibilityRole="button"

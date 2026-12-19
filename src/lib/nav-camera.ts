@@ -77,6 +77,7 @@ export function useOrbitCamera(mapRef: RefObject<CameraTarget | null>, me: LatLn
   const bearing = useRef<number>(NAV_CAMERA.bearing);
   const zoomOffset = useRef(0);
   const gesturing = useRef(false);
+  const busyUntil = useRef(0); // a timed camera move is playing until then
   const last = useRef<{ center: LatLng; bearing: number; zoom: number } | null>(null);
 
   useEffect(() => {
@@ -111,7 +112,10 @@ export function useOrbitCamera(mapRef: RefObject<CameraTarget | null>, me: LatLn
   useEffect(() => {
     last.current = null;
     apply(600);
-    const id = setInterval(() => !gesturing.current && apply(NAV_CAMERA.updateMs + 80), NAV_CAMERA.updateMs);
+    const id = setInterval(
+      () => !gesturing.current && Date.now() > busyUntil.current && apply(NAV_CAMERA.updateMs + 80),
+      NAV_CAMERA.updateMs,
+    );
     return () => clearInterval(id);
   }, [apply]);
 
@@ -134,7 +138,15 @@ export function useOrbitCamera(mapRef: RefObject<CameraTarget | null>, me: LatLn
     reset() {
       bearing.current = NAV_CAMERA.bearing;
       zoomOffset.current = 0;
+      busyUntil.current = Date.now() + 500;
       apply(500, true);
+      report();
+    },
+    /** Glide round to face a compass bearing over `ms` (0 = jump). */
+    turnTo(deg: number, ms: number) {
+      bearing.current = ((deg % 360) + 360) % 360;
+      busyUntil.current = Date.now() + ms;
+      apply(ms, true);
       report();
     },
   };

@@ -1,35 +1,24 @@
 // The 'google' map engine on phones: react-native-maps + locked navigation camera + guardian sprite.
 // game-map.tsx chooses between this and the pixel map; the web version is game-map.web.tsx.
-import {
-  useCallback,
-  useEffect,
-  useImperativeHandle,
-  useRef,
-  useState,
-} from "react";
-import { Platform, StyleSheet, View } from "react-native";
+import { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { Platform, StyleSheet, View } from 'react-native';
 import {
   GestureDetector,
   GestureHandlerRootView,
   usePanGesture,
   usePinchGesture,
   useSimultaneousGestures,
-} from "react-native-gesture-handler";
-import MapView, { PROVIDER_DEFAULT } from "react-native-maps";
+} from 'react-native-gesture-handler';
+import MapView, { PROVIDER_DEFAULT } from 'react-native-maps';
+import { useReducedMotion } from 'react-native-reanimated';
 
-import { GuardianSprite } from "@/components/art/guardian";
-import { desertMapStyle } from "@/components/map-style";
-import {
-  isWalking,
-  NAV_CAMERA,
-  orbitDelta,
-  useFacing,
-  useOrbitCamera,
-} from "@/lib/nav-camera";
-import { hotspotDistance } from "@/lib/zones";
+import { GuardianSprite } from '@/components/art/guardian';
+import { desertMapStyle } from '@/components/map-style';
+import { isWalking, NAV_CAMERA, orbitDelta, useFacing, useOrbitCamera } from '@/lib/nav-camera';
+import { hotspotDistance } from '@/lib/zones';
 
-import { LABEL_NEAR_M, pickLabels, type GameMapProps } from "./game-map-types";
-import { ZoneLayer } from "./zone-layer";
+import { LABEL_NEAR_M, pickLabels, TURN_MS, type GameMapProps } from './game-map-types';
+import { ZoneLayer } from './zone-layer';
 
 const SPRITE = 60;
 
@@ -60,7 +49,12 @@ export function GoogleGameMap({
   const facing = useFacing(motion, bearing);
   const padTop = Math.round(size.h * NAV_CAMERA.playerFromTop);
   const playerY = padTop + (size.h - padTop) / 2; // screen point the camera centres on
-  useImperativeHandle(ref, () => ({ resetCamera: camera.reset }), [camera]);
+  const reduceMotion = useReducedMotion();
+  useImperativeHandle(
+    ref,
+    () => ({ resetCamera: camera.reset, turnTo: (deg: number) => camera.turnTo(deg, reduceMotion ? 0 : TURN_MS) }),
+    [camera, reduceMotion],
+  );
 
   // One finger turns the camera around the guardian; two fingers zoom a little. The map itself
   // never pans, so the guardian always stays in the middle.
@@ -103,23 +97,13 @@ export function GoogleGameMap({
   useEffect(() => {
     let alive = true;
     const update = async () => {
-      const {
-        zones: zs,
-        me: at,
-        targetId: tid,
-        size: s,
-        playerY: py,
-      } = latest.current;
+      const { zones: zs, me: at, targetId: tid, size: s, playerY: py } = latest.current;
       const map = mapRef.current;
       if (!map || s.w === 0) return;
-      const near = zs.filter(
-        (z) => z.id === tid || hotspotDistance(at, z) <= LABEL_NEAR_M,
-      );
+      const near = zs.filter((z) => z.id === tid || hotspotDistance(at, z) <= LABEL_NEAR_M);
       const items = await Promise.all(
         near.map(async (z) => {
-          const p = await map
-            .pointForCoordinate({ latitude: z.lat, longitude: z.lng })
-            .catch(() => null);
+          const p = await map.pointForCoordinate({ latitude: z.lat, longitude: z.lng }).catch(() => null);
           return p
             ? {
                 id: z.id,
@@ -168,10 +152,8 @@ export function GoogleGameMap({
                 h: e.nativeEvent.layout.height,
               })
             }
-            customMapStyle={
-              Platform.OS === "android" ? desertMapStyle : undefined
-            }
-            mapType={Platform.OS === "ios" ? "mutedStandard" : "standard"}
+            customMapStyle={Platform.OS === 'android' ? desertMapStyle : undefined}
+            mapType={Platform.OS === 'ios' ? 'mutedStandard' : 'standard'}
             userInterfaceStyle="light"
             showsUserLocation={false}
             showsMyLocationButton={false}
@@ -204,15 +186,8 @@ export function GoogleGameMap({
 
       {/* The guardian stands still on screen while the map moves under him. */}
       {size.h > 0 && (
-        <View
-          pointerEvents="none"
-          style={[styles.player, { top: playerY - SPRITE * 1.5 }]}
-        >
-          <GuardianSprite
-            size={SPRITE}
-            walking={isWalking(motion)}
-            dir={facing}
-          />
+        <View pointerEvents="none" style={[styles.player, { top: playerY - SPRITE * 1.5 }]}>
+          <GuardianSprite size={SPRITE} walking={isWalking(motion)} dir={facing} />
         </View>
       )}
     </GestureHandlerRootView>
@@ -224,5 +199,5 @@ function sameSet(a: Set<string>, b: Set<string>) {
 }
 
 const styles = StyleSheet.create({
-  player: { position: "absolute", left: 0, right: 0, alignItems: "center" },
+  player: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
 });

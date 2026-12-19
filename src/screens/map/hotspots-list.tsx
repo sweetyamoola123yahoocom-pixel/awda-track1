@@ -1,21 +1,27 @@
-// The Hotspots panel: a pixel-art radar that turns with the camera, and the list of all hotspots.
-// Tapping a card, dot or star highlights it, makes it the target and closes the panel smoothly.
-// Nothing moves while the panel is open: the order is fixed when it opens and every card keeps
-// its size (the "Target" badge always has its space).
+// The Hotspots sheet: slides up over the softly dimmed map, with a pixel-art radar that turns
+// with the camera and the list of all hotspots. Close it with X, a swipe down or a tap on the
+// dimmed map. Tapping a card, dot or star highlights it, then the sheet slides away and the
+// hotspot becomes the target. Nothing jumps while it's open: the order is fixed when it opens
+// and every card keeps its size (the "Target" badge always has its space).
+// All motion runs on the UI thread (Reanimated); with Reduce Motion on, it fades instead of sliding.
 import * as Haptics from 'expo-haptics';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
 import Animated, {
+  Easing,
   interpolateColor,
-  SlideInDown,
-  SlideOutDown,
+  ReduceMotion,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withRepeat,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { G, Rect, Text as SvgText } from 'react-native-svg';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { AppText } from '@/components/app-text';
 import { GuardianFigure } from '@/components/art/guardian';
@@ -33,13 +39,19 @@ type Props = {
   heading: number;
   targetId: string | null;
   testMode: boolean;
+  /** Called after the sheet has slid away. */
   onChoose: (z: Zone) => void;
+  /** Called after the sheet has slid away. */
   onClose: () => void;
   /** ⚠️ TEST MODE: move personal hotspots / rotate Al Dhafra ones now. Resolves to an error text or null. */
   onTest: (kind: 'personal' | 'special') => Promise<string | null>;
 };
 
-const PICK_MS = 380; // highlight shows this long before the panel closes
+const OPEN_MS = 280;
+const CLOSE_MS = 240;
+const PICK_MS = 260; // the highlight shows this long before the sheet starts closing
+const SWIPE_CLOSE_PX = 110;
+const SWIPE_CLOSE_SPEED = 900;
 
 /** Direction of a hotspot on screen, degrees clockwise from "up" (where the camera faces). */
 function screenAngle(me: LatLng, z: Zone, heading: number) {
@@ -49,11 +61,59 @@ function screenAngle(me: LatLng, z: Zone, heading: number) {
 export function HotspotsList({ zones, me, heading, targetId, testMode, onChoose, onClose, onTest }: Props) {
   const { t } = useI18n();
   const insets = useSafeAreaInsets();
+  const { height: screenH } = useWindowDimensions();
+  const reduceMotion = useReducedMotion();
   const [busy, setBusy] = useState<'personal' | 'special' | null>(null);
   const [testError, setTestError] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
+  const closing = useRef(false);
 
-  // Order by distance once, when the panel opens (or when the hotspots themselves change).
+  // Sheet position (0 = open, screenH = hidden) and how dim the map behind is (0..1).
+  const offset = useSharedValue(reduceMotion ? 0 : screenH);
+  const shown = useSharedValue(0);
+  useEffect(() => {
+    const ease = { duration: OPEN_MS, easing: Easing.out(Easing.cubic) };
+    offset.value = withTiming(0, ease);
+    shown.value = withTiming(1, { ...ease, reduceMotion: ReduceMotion.Never });
+  }, [offset, shown]);
+
+  /** Slide the sheet away (or fade, with Reduce Motion), then run `then`. */
+  function close(then: () => void) {
+    if (closing.current) return;
+    closing.current = true;
+    const ease = { duration: CLOSE_MS, easing: Easing.in(Easing.cubic) };
+    shown.set(withTiming(0, { ...ease, reduceMotion: ReduceMotion.Never }));
+    if (reduceMotion) {
+      setTimeout(then, CLOSE_MS);
+      return;
+    }
+    offset.set(
+      withTiming(screenH, ease, (done) => {
+        if (done) scheduleOnRN(then);
+      }),
+    );
+  }
+
+  // Swipe the sheet down by its top bar to close it.
+  const swipe = usePanGesture({
+    activeOffsetY: 6,
+    onUpdate: (e) => {
+      'worklet';
+      offset.set(Math.max(0, e.translationY));
+    },
+    onDeactivate: (e) => {
+      'worklet';
+      if (e.translationY > SWIPE_CLOSE_PX || e.velocityY > SWIPE_CLOSE_SPEED) scheduleOnRN(close, onClose);
+      else offset.set(withSpring(0, { damping: 20, stiffness: 220 }));
+    },
+  });
+
+  const backdropStyle = useAnimatedStyle(() => ({ opacity: shown.value }));
+  const sheetStyle = useAnimatedStyle(() =>
+    reduceMotion ? { opacity: shown.value } : { transform: [{ translateY: offset.value }] },
+  );
+
+  // Order by distance once, when the sheet opens (or when the hotspots themselves change).
   const idsKey = zones.map((z) => z.id).join(',');
   const order = useMemo(
     () => [...zones].sort((a, b) => hotspotDistance(me, a) - hotspotDistance(me, b)).map((z) => z.id),
@@ -64,10 +124,10 @@ export function HotspotsList({ zones, me, heading, targetId, testMode, onChoose,
   const highlight = picked ?? targetId;
 
   function pick(z: Zone) {
-    if (picked) return;
+    if (picked || closing.current) return;
     Haptics.selectionAsync().catch(() => {});
     setPicked(z.id);
-    setTimeout(() => onChoose(z), PICK_MS);
+    setTimeout(() => close(() => onChoose(z)), PICK_MS);
   }
 
   async function test(kind: 'personal' | 'special') {
@@ -77,51 +137,65 @@ export function HotspotsList({ zones, me, heading, targetId, testMode, onChoose,
   }
 
   return (
-    <Animated.View
-      entering={SlideInDown.springify().damping(18)}
-      exiting={SlideOutDown.duration(220)}
-      style={[styles.panel, { paddingTop: insets.top + space.md }]}>
-      <View style={styles.header}>
-        <AppText variant="title" color={colors.teal} style={styles.flex}>
-          {t('hotspots')}
-        </AppText>
-        <Pressable accessibilityRole="button" accessibilityLabel={t('close')} onPress={onClose} hitSlop={12} style={styles.close}>
-          <CloseIcon size={18} color={colors.teal} />
-        </Pressable>
-      </View>
+    <GestureHandlerRootView style={styles.root}>
+      {/* The map behind, softly dimmed; tap it to close. */}
+      <Animated.View style={[styles.backdrop, backdropStyle]}>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('close')} style={styles.flex} onPress={() => close(onClose)} />
+      </Animated.View>
 
-      <ScrollView contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + space.xl }]}>
-        <Radar zones={sorted} me={me} heading={heading} highlightId={highlight} onPick={pick} />
-        <AppText variant="small" color={colors.inkSoft}>
-          {t('pickTarget')}
-        </AppText>
-
-        {sorted.map((z) => (
-          <HotspotCard
-            key={z.id}
-            zone={z}
-            me={me}
-            heading={heading}
-            active={z.id === highlight}
-            onPress={() => pick(z)}
-          />
-        ))}
-
-        {/* ⚠️ TEST MODE ONLY */}
-        {testMode && (
-          <View style={styles.test}>
-            <GameButton label={t('testMovePersonal')} tone="sand" size="md" onPress={() => test('personal')} />
-            <GameButton label={t('testRotateSpecial')} tone="sand" size="md" onPress={() => test('special')} />
-            {busy && <ActivityIndicator color={colors.teal} />}
-            {testError && (
-              <AppText variant="small" color={colors.danger} align="center">
-                {testError}
+      <Animated.View style={[styles.sheet, { top: insets.top + space.xl }, sheetStyle]}>
+        <GestureDetector gesture={swipe}>
+          <View style={styles.grab}>
+            <View style={styles.handle} />
+            <View style={styles.header}>
+              <AppText variant="title" color={colors.teal} style={styles.flex}>
+                {t('hotspots')}
               </AppText>
-            )}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('close')}
+                onPress={() => close(onClose)}
+                hitSlop={12}
+                style={styles.close}>
+                <CloseIcon size={18} color={colors.teal} />
+              </Pressable>
+            </View>
           </View>
-        )}
-      </ScrollView>
-    </Animated.View>
+        </GestureDetector>
+
+        <ScrollView contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + space.xl }]}>
+          <Radar zones={sorted} me={me} heading={heading} highlightId={highlight} onPick={pick} />
+          <AppText variant="small" color={colors.inkSoft}>
+            {t('pickTarget')}
+          </AppText>
+
+          {sorted.map((z) => (
+            <HotspotCard
+              key={z.id}
+              zone={z}
+              me={me}
+              heading={heading}
+              active={z.id === highlight}
+              onPress={() => pick(z)}
+            />
+          ))}
+
+          {/* ⚠️ TEST MODE ONLY */}
+          {testMode && (
+            <View style={styles.test}>
+              <GameButton label={t('testMovePersonal')} tone="sand" size="md" onPress={() => test('personal')} />
+              <GameButton label={t('testRotateSpecial')} tone="sand" size="md" onPress={() => test('special')} />
+              {busy && <ActivityIndicator color={colors.teal} />}
+              {testError && (
+                <AppText variant="small" color={colors.danger} align="center">
+                  {testError}
+                </AppText>
+              )}
+            </View>
+          )}
+        </ScrollView>
+      </Animated.View>
+    </GestureHandlerRootView>
   );
 }
 
@@ -152,10 +226,17 @@ function HotspotCard({
     borderColor: interpolateColor(on.value, [0, 1], [edge, colors.sunset]),
   }));
   const badge = useAnimatedStyle(() => ({ opacity: on.value }));
+  // Soft press: the card dips a little under the finger and springs back (no size change in layout).
+  const press = useSharedValue(1);
+  const pressStyle = useAnimatedStyle(() => ({ transform: [{ scale: press.value }] }));
 
   return (
-    <Pressable accessibilityRole="button" onPress={onPress}>
-      <Animated.View style={[styles.row, card]}>
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      onPressIn={() => press.set(withTiming(0.97, { duration: 90 }))}
+      onPressOut={() => press.set(withSpring(1, { damping: 14, stiffness: 320 }))}>
+      <Animated.View style={[styles.row, card, pressStyle]}>
         <View style={[styles.icon, { backgroundColor: z.is_special ? colors.gold : colors.teal }]}>
           {z.is_special ? <StarIcon size={20} color={colors.paper} /> : <View style={styles.dot} />}
         </View>
@@ -408,7 +489,24 @@ function PixelStar() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  panel: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.sandLight, zIndex: 30 },
+  root: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 30 },
+  backdrop: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(9, 40, 43, 0.38)' },
+  sheet: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: colors.sandLight,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    shadowColor: colors.tealDeep,
+    shadowOpacity: 0.25,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: -4 },
+    elevation: 16,
+  },
+  grab: { paddingTop: space.sm },
+  handle: { alignSelf: 'center', width: 44, height: 5, borderRadius: 3, backgroundColor: colors.sandDeep, marginBottom: space.sm },
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingBottom: space.sm },
   close: {
     width: 40,
