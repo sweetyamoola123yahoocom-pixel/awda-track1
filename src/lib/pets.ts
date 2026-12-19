@@ -57,6 +57,8 @@ export async function equipPet(species: SpeciesId): Promise<void> {
 }
 
 // ⚠️ TEST MODE — remove before finals together with the test-pet-xp function.
+// (Its "+50 XP" action is no longer used by the app: pets grow only through quests. Older APKs
+// still have the button, so the function stays deployed for them.)
 /** Asks the server whether test tools may be shown (ALLOW_TEST_MODE). */
 export async function serverAllowsTestMode(): Promise<boolean> {
   const { data, error } = await supabase.functions.invoke('test-pet-xp', { body: { check: true } });
@@ -65,9 +67,3 @@ export async function serverAllowsTestMode(): Promise<boolean> {
   return allowed;
 }
 
-/** Test mode only: +50 XP for the equipped pet. */
-export async function addTestXp(): Promise<PetXp | null> {
-  const { data, error } = await supabase.functions.invoke('test-pet-xp', { body: {} });
-  if (error || data?.status !== 'ok') return null;
-  return data.pet as PetXp;
-}

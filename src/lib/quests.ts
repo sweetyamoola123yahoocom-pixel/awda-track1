@@ -10,11 +10,20 @@ import {
 } from '../../supabase/functions/_shared/quest-lines';
 
 import type { SpeciesId } from './animals';
+import type { PetXp, PetStage } from './pets';
 import { supabase } from './supabase';
 
 export { QUEST_LINES, QUEST_XP, type QuestLine, type QuestStep, type QuestText };
 
 /** Saved progress of one pet's quest line (no row yet = nothing done). */
+/** Extra fields a rescue reply can carry (newer servers only). */
+export type RescueExtras = {
+  /** Set when the rescued animal was already owned. */
+  duplicate?: Duplicate | null;
+  /** The rescued animal's growth stage now, for the reveal screen. */
+  animal_stage?: PetStage | null;
+};
+
 export type QuestProgress = { species: SpeciesId; step: number; progress: number; completed_at: string | null };
 
 /** What the server says after a cleanup, report or demo step (see quest-engine.ts). */
@@ -32,6 +41,19 @@ export type QuestOutcome = {
   bonus: boolean;
   xp: number;
   title: QuestText | null;
+};
+
+/** A rescued animal the player already owned (see rescueDuplicate in quest-engine.ts). */
+export type Duplicate = {
+  species: SpeciesId;
+  /** Already fully grown: just rescued again. */
+  grown: boolean;
+  /** Times this animal has been rescued, this one included. */
+  rescued: number;
+  /** The quest step this duplicate completed for that animal (null when grown). */
+  quest: QuestOutcome | null;
+  /** That animal's growth XP from the step. */
+  pet: PetXp | null;
 };
 
 export const questLine = (species: SpeciesId): QuestLine | undefined => QUEST_LINES[species];

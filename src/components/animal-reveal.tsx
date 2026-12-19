@@ -17,7 +17,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Defs, G, Path, RadialGradient, Stop } from 'react-native-svg';
 
 import { AppText } from '@/components/app-text';
-import { AnimalArt } from '@/components/art/animal-art';
 import { PetSprite } from '@/components/art/pet-sprite';
 import { GameButton } from '@/components/game-button';
 import { StarIcon } from '@/components/icons';
@@ -27,8 +26,8 @@ import { Screen } from '@/components/screen';
 import { useI18n } from '@/i18n';
 import type { StringKey } from '@/i18n/strings';
 import { animalById } from '@/lib/animals';
-import type { PetXp } from '@/lib/pets';
-import { pick, type QuestOutcome } from '@/lib/quests';
+import type { PetStage, PetXp } from '@/lib/pets';
+import { pick, type Duplicate, type QuestOutcome } from '@/lib/quests';
 import { colors, radius, rarityColors, space, type Rarity } from '@/theme';
 
 type Props = {
@@ -40,6 +39,10 @@ type Props = {
   pet?: PetXp | null;
   /** How this action moved the equipped pet's quest. */
   quest?: QuestOutcome | null;
+  /** The rescued animal's growth stage now (older servers don't send it: Baby). */
+  stage?: PetStage | null;
+  /** Set when the rescued animal was already owned. */
+  duplicate?: Duplicate | null;
   onCollection: () => void;
   onDone: () => void;
 };
@@ -53,22 +56,41 @@ const RARITY_LABEL: Record<Rarity, StringKey> = {
 const SHAKE_MS = 1500;
 
 /** Three beats: a sand orb wobbles → bursts into rays in the rarity colour → the animal springs in. */
-export function AnimalReveal({ species, rarity, bonusLabel, pet, quest, onCollection, onDone }: Props) {
+/** One celebration after the reveal: a quest step, or "your pet grew". */
+type Beat = { kind: 'quest'; quest: QuestOutcome; pet: PetXp | null } | { kind: 'grew'; pet: PetXp };
+
+export function AnimalReveal({
+  species,
+  rarity,
+  bonusLabel,
+  pet,
+  quest,
+  stage,
+  duplicate,
+  onCollection,
+  onDone,
+}: Props) {
   const { t, lang } = useI18n();
   const insets = useSafeAreaInsets();
   const animal = animalById(species);
   const tint = rarityColors[rarity].main;
   const [revealed, setRevealed] = useState(false);
-  const [showGrew, setShowGrew] = useState(false);
-  const [showQuest, setShowQuest] = useState(false);
+  const [beat, setBeat] = useState(-1);
 
-  // A moment after the reveal: first the quest celebration (if a step was completed), then
-  // "your pet grew" (if it reached a new stage).
+  // A moment after the reveal, one after another: the equipped pet's quest step and growth, then
+  // the duplicate's quest step and growth.
+  const beats: Beat[] = [];
+  if (quest?.step_done) beats.push({ kind: 'quest', quest, pet: pet ?? null });
+  if (pet?.grew) beats.push({ kind: 'grew', pet });
+  if (duplicate?.quest?.step_done) beats.push({ kind: 'quest', quest: duplicate.quest, pet: duplicate.pet });
+  if (duplicate?.pet?.grew) beats.push({ kind: 'grew', pet: duplicate.pet });
+  const current = beat >= 0 ? beats[beat] : undefined;
+  const hasBeats = beats.length > 0;
   useEffect(() => {
-    if (!revealed || !(quest?.step_done || pet?.grew)) return;
-    const id = setTimeout(() => (quest?.step_done ? setShowQuest(true) : setShowGrew(true)), 1800);
+    if (!revealed || !hasBeats) return;
+    const id = setTimeout(() => setBeat(0), 1800);
     return () => clearTimeout(id);
-  }, [revealed, pet?.grew, quest?.step_done]);
+  }, [revealed, hasBeats]);
 
   const wobble = useSharedValue(0);
   const orb = useSharedValue(1);
@@ -127,7 +149,7 @@ export function AnimalReveal({ species, rarity, bonusLabel, pet, quest, onCollec
         )}
         {revealed && animal && (
           <Animated.View entering={ZoomIn.springify().damping(9).stiffness(130)}>
-            <AnimalArt species={animal.id} size={210} />
+            <PetSprite species={animal.id} stage={stage ?? 'baby'} size={210} />
           </Animated.View>
         )}
       </View>
@@ -164,6 +186,7 @@ export function AnimalReveal({ species, rarity, bonusLabel, pet, quest, onCollec
                 </AppText>
               </Animated.View>
             )}
+            {!!duplicate && <DuplicateChip duplicate={duplicate} name={name} />}
             {!!pet && <XpChip pet={pet} />}
             {!!quest && <QuestChip quest={quest} />}
             {!!fact && (
@@ -181,19 +204,23 @@ export function AnimalReveal({ species, rarity, bonusLabel, pet, quest, onCollec
           </Animated.View>
         </>
       )}
-      {showQuest && quest && (
+      {current?.kind === 'quest' && (
         <QuestCelebrate
-          quest={quest}
-          stage={pet?.stage}
-          level={pet?.level}
-          onClose={() => {
-            setShowQuest(false);
-            if (pet?.grew) setShowGrew(true);
-          }}
+          key={beat}
+          quest={current.quest}
+          stage={current.pet?.stage}
+          level={current.pet?.level}
+          onClose={() => setBeat((b) => b + 1)}
         />
       )}
-      {showGrew && pet && (
-        <PetGrew species={pet.species} from={pet.stage_before} to={pet.stage} onClose={() => setShowGrew(false)} />
+      {current?.kind === 'grew' && (
+        <PetGrew
+          key={beat}
+          species={current.pet.species}
+          from={current.pet.stage_before}
+          to={current.pet.stage}
+          onClose={() => setBeat((b) => b + 1)}
+        />
       )}
     </Screen>
   );
@@ -221,6 +248,25 @@ function XpChip({ pet }: { pet: PetXp }) {
           {pet.multiplier === 3 ? ` · ${t('xpBonusSpecial')}` : pet.multiplier === 2 ? ` · ${t('xpBonusZone')}` : ''}
         </AppText>
       </View>
+    </Animated.View>
+  );
+}
+
+/** "Duplicate! Your X's quest moved forward" or "Already fully grown, rescued again!" + rescue count. */
+function DuplicateChip({ duplicate, name }: { duplicate: Duplicate; name: string }) {
+  const { t } = useI18n();
+  return (
+    <Animated.View entering={ZoomIn.delay(350).springify().damping(10)} style={styles.duplicate}>
+      <AppText variant="label" color={colors.paper} align="center">
+        {duplicate.grown
+          ? t('dupGrown')
+          : duplicate.quest
+            ? t('dupQuest', { animal: name })
+            : t('dupAgain')}
+      </AppText>
+      <AppText variant="small" color={colors.sandLight} align="center">
+        {t('rescuedTimes', { count: duplicate.rescued })}
+      </AppText>
     </Animated.View>
   );
 }
@@ -327,4 +373,12 @@ const styles = StyleSheet.create({
     maxWidth: '100%',
   },
   questText: { flexShrink: 1 },
+  duplicate: {
+    alignItems: 'center',
+    backgroundColor: colors.teal,
+    borderRadius: radius.lg,
+    paddingHorizontal: space.md,
+    paddingVertical: space.xs,
+    maxWidth: '100%',
+  },
 });

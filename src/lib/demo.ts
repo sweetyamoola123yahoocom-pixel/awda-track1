@@ -5,12 +5,20 @@
 
 import { useSyncExternalStore } from 'react';
 
+import type { Rarity } from '@/theme';
+
 import type { SpeciesId } from './animals';
 import type { Pet, PetXp } from './pets';
-import type { QuestOutcome, QuestProgress } from './quests';
+import type { QuestOutcome, QuestProgress, RescueExtras } from './quests';
 import { getTestMode, subscribeTestMode } from './settings';
 import { readSetting, writeSetting } from './storage';
 import { supabase } from './supabase';
+
+/** A demo pet also knows how many times it was rescued in the demo. */
+export type DemoPet = Pet & { rescued?: number };
+
+/** What the demo "Rescue an animal" tool rolled (shown on the same reveal screen as a real rescue). */
+export type DemoRescue = { animal: { species: SpeciesId; rarity: Rarity } } & RescueExtras;
 
 const DEMO_KEY = 'dg.demoMode';
 
@@ -59,11 +67,11 @@ export function useDemoMode(): boolean {
 type DemoReply = {
   status?: string;
   error?: string;
-  pets?: Pet[];
+  pets?: DemoPet[];
   quests?: QuestProgress[];
   pet?: PetXp | null;
   quest?: QuestOutcome;
-};
+} & Partial<DemoRescue>;
 
 async function demoCall(body: Record<string, unknown>): Promise<DemoReply> {
   const { data, error } = await supabase.functions.invoke('demo-mode', { body });
@@ -72,7 +80,7 @@ async function demoCall(body: Record<string, unknown>): Promise<DemoReply> {
 }
 
 /** The demo collection and its demo quest progress (never the real ones). */
-export async function loadDemo(): Promise<{ pets: Pet[]; quests: QuestProgress[] }> {
+export async function loadDemo(): Promise<{ pets: DemoPet[]; quests: QuestProgress[] }> {
   const reply = await demoCall({ action: 'load' });
   return { pets: reply.pets ?? [], quests: reply.quests ?? [] };
 }
@@ -85,15 +93,18 @@ export async function demoUnlockAll(): Promise<void> {
   await demoCall({ action: 'unlock_all' });
 }
 
-/** +50 XP for the equipped demo pet. */
-export async function demoAddXp(): Promise<PetXp | null> {
-  return (await demoCall({ action: 'add_xp' })).pet ?? null;
-}
-
 /** Completes the next quest step of the equipped demo pet (for presentations). */
 export async function demoCompleteStep(): Promise<{ quest: QuestOutcome; pet: PetXp | null } | null> {
   const reply = await demoCall({ action: 'complete_step' });
   return reply.quest ? { quest: reply.quest, pet: reply.pet ?? null } : null;
+}
+
+/** Rescues a random animal into the demo collection; a duplicate moves that animal's quest. */
+export async function demoRescue(): Promise<DemoRescue | null> {
+  const reply = await demoCall({ action: 'rescue' });
+  return reply.animal
+    ? { animal: reply.animal, duplicate: reply.duplicate ?? null, animal_stage: reply.animal_stage ?? null }
+    : null;
 }
 
 export async function demoReset(): Promise<void> {

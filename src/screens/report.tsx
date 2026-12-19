@@ -154,6 +154,8 @@ export function ReportScreen() {
           rarity={phase.result.animal.rarity}
           pet={phase.result.pet ?? null}
           quest={phase.result.quest ?? null}
+          stage={phase.result.animal_stage ?? null}
+          duplicate={phase.result.duplicate ?? null}
           onDone={leave}
           onCollection={() => router.replace('/collection')}
         />

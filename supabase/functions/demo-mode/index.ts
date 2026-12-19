@@ -4,15 +4,15 @@
 // { action: 'load' }                 → the player's demo pets
 // { action: 'equip', species }       → equip a demo pet
 // { action: 'unlock_all' }           → all 8 animals at level 1 (Baby)
-// { action: 'add_xp' }               → +50 XP for the equipped demo pet
+// { action: 'rescue' }               → rescue a random animal into the demo collection (a duplicate
+//                                      completes that animal's next quest step, like a real rescue)
 // { action: 'complete_step' }        → complete the next quest step of the equipped demo pet
 // { action: 'reset' }                → wipe the player's demo collection and demo quests
 // Replies with the demo pets and demo quest progress (never the real ones).
 // When the ALLOW_TEST_MODE secret is not "true", every call is refused.
-import { awardPetXp, completeLineIfAdult, DEMO, progressQuest } from '../_shared/quest-engine.ts';
+import { rollAnimal, type Habitat } from '../_shared/animals.ts';
+import { awardPetXp, DEMO, petStage, progressQuest, rescueDuplicate } from '../_shared/quest-engine.ts';
 import { admin, getCaller, json, preflight } from '../_shared/server.ts';
-
-const DEMO_XP = 50;
 
 Deno.serve(async (req) => {
   const pf = preflight(req);
@@ -29,7 +29,7 @@ Deno.serve(async (req) => {
   async function pets() {
     const { data, error } = await admin
       .from('demo_pets')
-      .select('species, xp, level, equipped')
+      .select('species, xp, level, equipped, rescued')
       .eq('user_id', user!.id);
     if (error) throw error;
     return data ?? [];
@@ -62,13 +62,47 @@ Deno.serve(async (req) => {
         return json({ status: 'ok', pets: await pets(), quests: await quests() });
       }
 
-      case 'add_xp': {
-        const { data: pet, error } = await admin.rpc('demo_award_pet_xp', { p_user: user.id, p_amount: DEMO_XP });
-        if (error) throw error;
-        if (!pet) return json({ error: 'no_pet' }, 400);
-        // If this made the demo pet an Adult, its quest line counts as complete (title earned).
-        await completeLineIfAdult(DEMO, user.id, pet.species, pet.level);
-        return json({ status: 'ok', pet: { ...pet, multiplier: 1 }, pets: await pets(), quests: await quests() });
+      case 'rescue': {
+        // Same as a real rescue, on the demo collection only: a new animal joins at Level 1 (equipped
+        // if none is); a duplicate completes that animal's next quest step or counts the rescue.
+        const habitat: Habitat = Math.random() < 0.5 ? 'camp' : 'shore';
+        const animal = rollAnimal(habitat, 'normal');
+        const { data: own } = await admin
+          .from('demo_pets')
+          .select('rescued')
+          .eq('user_id', user.id)
+          .eq('species', animal.species)
+          .maybeSingle();
+        let duplicate = null;
+        if (own) {
+          const rescued = (own.rescued ?? 1) + 1;
+          const { error } = await admin
+            .from('demo_pets')
+            .update({ rescued, updated_at: new Date().toISOString() })
+            .eq('user_id', user.id)
+            .eq('species', animal.species);
+          if (error) throw error;
+          duplicate = await rescueDuplicate(DEMO, user.id, animal.species, rescued);
+        } else {
+          const { data: equippedOne } = await admin
+            .from('demo_pets')
+            .select('species')
+            .eq('user_id', user.id)
+            .eq('equipped', true)
+            .maybeSingle();
+          const { error } = await admin
+            .from('demo_pets')
+            .insert({ user_id: user.id, species: animal.species, equipped: !equippedOne });
+          if (error) throw error;
+        }
+        return json({
+          status: 'ok',
+          animal,
+          duplicate,
+          animal_stage: await petStage(DEMO, user.id, animal.species),
+          pets: await pets(),
+          quests: await quests(),
+        });
       }
 
       case 'complete_step': {

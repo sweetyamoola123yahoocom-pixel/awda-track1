@@ -3,7 +3,7 @@
 // gets a small reward (a common animal). It can also move the equipped pet's quest forward.
 import { rollAnimal, type Habitat } from '../_shared/animals.ts';
 import { askGeminiJson, GeminiError } from '../_shared/gemini.ts';
-import { awardPetXp, progressQuest, REAL } from '../_shared/quest-engine.ts';
+import { awardPetXp, petStage, progressQuest, REAL, rescueDuplicate } from '../_shared/quest-engine.ts';
 import { admin, distanceMeters, downloadPhoto, getCaller, json, preflight, sha256Hex, uploadedAt } from '../_shared/server.ts';
 
 const MAX_AGE_MS = 30 * 60 * 1000;
@@ -158,6 +158,13 @@ Deno.serve(async (req) => {
   }
 
   const animal = rollAnimal(habitat, 'report');
+  // Already owned? Then this rescue is a duplicate (handled after the XP below).
+  const { data: owned } = await admin
+    .from('pets')
+    .select('species')
+    .eq('user_id', user.id)
+    .eq('species', animal.species)
+    .maybeSingle();
   const { error: animalError } = await admin.from('rescued_animals').insert({
     user_id: user.id,
     species: animal.species,
@@ -185,5 +192,18 @@ Deno.serve(async (req) => {
   const xp = quest ? await awardPetXp(REAL, user.id, quest.xp) : null;
   const pet = xp ? { ...xp, multiplier: 1 } : null;
 
-  return json({ status: 'passed', reason_en: reasonEn, reason_ar: reasonAr, report_id: spot.id, animal, pet, quest });
+  // Duplicate: completes THAT animal's next quest step (same growth as a normal step), or, if it is
+  // fully grown, just counts the rescue. Then the animal's current stage for the reveal screen.
+  let duplicate = null;
+  if (owned && !animalError) {
+    const { count } = await admin
+      .from('rescued_animals')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', user.id)
+      .eq('species', animal.species);
+    duplicate = await rescueDuplicate(REAL, user.id, animal.species, count ?? 2);
+  }
+  const animalStage = await petStage(REAL, user.id, animal.species);
+
+  return json({ status: 'passed', reason_en: reasonEn, reason_ar: reasonAr, report_id: spot.id, animal, pet, quest, duplicate, animal_stage: animalStage });
 });

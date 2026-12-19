@@ -1,9 +1,10 @@
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { initialWindowMetrics, SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AnimalReveal } from '@/components/animal-reveal';
 import { AppText } from '@/components/app-text';
 import { PetSprite } from '@/components/art/pet-sprite';
 import { GameButton } from '@/components/game-button';
@@ -16,21 +17,20 @@ import { useI18n } from '@/i18n';
 import type { StringKey } from '@/i18n/strings';
 import { ANIMALS, animalById, type Animal, type SpeciesId } from '@/lib/animals';
 import {
-  demoAddXp,
   demoCompleteStep,
   demoReset,
+  demoRescue,
   demoUnlockAll,
   equipDemoPet,
   loadDemo,
+  type DemoRescue,
   useDemoMode,
 } from '@/lib/demo';
 import {
-  addTestXp,
   equipPet,
   levelProgress,
   loadPets,
   MAX_LEVEL,
-  serverAllowsTestMode,
   STAGE_LABEL,
   stageOf,
   XP_PER_LEVEL,
@@ -45,7 +45,6 @@ import {
   type QuestOutcome,
   type QuestProgress,
 } from '@/lib/quests';
-import { useTestMode } from '@/lib/settings';
 import { supabase } from '@/lib/supabase';
 import { colors, radius, rarityColors, space, type Rarity } from '@/theme';
 
@@ -72,8 +71,8 @@ async function loadStats(demo: boolean): Promise<Stats> {
   if (demo) {
     const { pets, quests } = await loadDemo();
     return {
-      counts: Object.fromEntries(pets.map((p) => [p.species, 1])),
-      rescued: pets.length,
+      counts: Object.fromEntries(pets.map((p) => [p.species, p.rescued ?? 1])),
+      rescued: pets.reduce((n, p) => n + (p.rescued ?? 1), 0),
       cleanups: 0,
       pets: Object.fromEntries(pets.map((p) => [p.species, p])),
       quests: Object.fromEntries(quests.map((q) => [q.species, q])),
@@ -106,21 +105,10 @@ export function CollectionScreen() {
   const [grew, setGrew] = useState<PetXp | null>(null);
   const [celebrate, setCelebrate] = useState<{ quest: QuestOutcome; pet: PetXp | null } | null>(null);
   const [questFor, setQuestFor] = useState<SpeciesId | null>(null);
+  const [demoReveal, setDemoReveal] = useState<DemoRescue | null>(null);
   const [busy, setBusy] = useState(false);
   const [hop, setHop] = useState(0);
-  // ⚠️ TEST MODE — the +50 XP button exists only when test mode is on here AND on the server.
-  const testModeOn = useTestMode();
-  const [serverTestMode, setServerTestMode] = useState(false);
   const demo = useDemoMode();
-  const testAllowed = testModeOn && serverTestMode && !demo;
-  useEffect(() => {
-    if (!testModeOn) return;
-    let live = true;
-    serverAllowsTestMode().then((ok) => live && setServerTestMode(ok));
-    return () => {
-      live = false;
-    };
-  }, [testModeOn]);
 
   // Each loaded collection remembers whether it is the demo one, so real and demo never mix on screen.
   const refresh = useCallback(async () => {
@@ -164,16 +152,6 @@ export function CollectionScreen() {
     }
   }
 
-  async function onTestXp() {
-    if (busy) return;
-    setBusy(true);
-    const result = await addTestXp();
-    if (result) setHop((h) => h + 1);
-    if (result?.grew) setGrew(result);
-    await refresh().catch(() => {});
-    setBusy(false);
-  }
-
   // ⚠️ DEMO MODE tools — every action runs on the server, on the demo collection only.
   async function runDemo(action: () => Promise<unknown>) {
     if (busy) return;
@@ -187,11 +165,10 @@ export function CollectionScreen() {
     setBusy(false);
   }
 
-  function onDemoXp() {
+  function onDemoRescue() {
     runDemo(async () => {
-      const result = await demoAddXp();
-      if (result) setHop((h) => h + 1);
-      if (result?.grew) setGrew(result);
+      const result = await demoRescue();
+      if (result) setDemoReveal(result);
     });
   }
 
@@ -280,13 +257,7 @@ export function CollectionScreen() {
                 disabled={busy}
                 onPress={() => runDemo(demoUnlockAll)}
               />
-              <GameButton
-                label={t('demoAddXp')}
-                tone="gold"
-                size="md"
-                disabled={busy || !equippedPet}
-                onPress={onDemoXp}
-              />
+              <GameButton label={t('demoRescue')} tone="gold" size="md" disabled={busy} onPress={onDemoRescue} />
               <GameButton
                 label={t('demoCompleteStep')}
                 tone="sunset"
@@ -303,9 +274,7 @@ export function CollectionScreen() {
               pet={equippedPet}
               quest={stats.quests[equippedPet.species]}
               hop={hop}
-              showTestButton={testAllowed}
               busy={busy}
-              onTestXp={onTestXp}
             />
           )}
 
@@ -340,7 +309,30 @@ export function CollectionScreen() {
           onClose={() => setQuestFor(null)}
         />
       )}
-      {celebrate && <QuestCelebrate quest={celebrate.quest} stage={celebrate.pet?.stage} onClose={closeCelebrate} />}
+      {celebrate && (
+        <QuestCelebrate
+          quest={celebrate.quest}
+          stage={celebrate.pet?.stage}
+          level={celebrate.pet?.level}
+          onClose={closeCelebrate}
+        />
+      )}
+      {demoReveal && (
+        // ⚠️ DEMO MODE — the same reveal screen as a real rescue. Full screen, so it uses the real
+        // safe-area insets (the DEMO band sets the top one to 0 for normal screens).
+        <Modal visible animationType="fade" onRequestClose={() => setDemoReveal(null)}>
+          <SafeAreaInsetsContext.Provider value={initialWindowMetrics?.insets ?? null}>
+            <AnimalReveal
+              species={demoReveal.animal.species}
+              rarity={demoReveal.animal.rarity}
+              stage={demoReveal.animal_stage ?? null}
+              duplicate={demoReveal.duplicate ?? null}
+              onCollection={() => setDemoReveal(null)}
+              onDone={() => setDemoReveal(null)}
+            />
+          </SafeAreaInsetsContext.Provider>
+        </Modal>
+      )}
       {grew && <PetGrew species={grew.species} from={grew.stage_before} to={grew.stage} onClose={() => setGrew(null)} />}
     </Screen>
   );
@@ -403,16 +395,12 @@ function EquippedCard({
   pet,
   quest,
   hop,
-  showTestButton,
   busy,
-  onTestXp,
 }: {
   pet: Pet;
   quest: QuestProgress | undefined;
   hop: number;
-  showTestButton: boolean;
   busy: boolean;
-  onTestXp: () => void;
 }) {
   const { t, lang } = useI18n();
   const animal = animalById(pet.species);
@@ -453,9 +441,6 @@ function EquippedCard({
       <View style={styles.questBox}>
         <QuestPanel species={pet.species} progress={quest} grown={maxed} />
       </View>
-      {showTestButton && (
-        <GameButton label={t('testAddXp')} tone="sand" size="md" loading={busy} onPress={onTestXp} />
-      )}
     </View>
   );
 }
@@ -492,8 +477,8 @@ function AnimalCard({
         <PetSprite species={animal.id} stage={stage} size={104} silhouette={!owned} />
         {owned && (
           <View style={[styles.count, { backgroundColor: tint }]}>
-            <AppText variant="label" color={colors.paper}>
-              ×{count}
+            <AppText variant="small" color={colors.paper}>
+              {t('rescuedTimes', { count })}
             </AppText>
           </View>
         )}

@@ -6,7 +6,7 @@
 import { rollAnimal, type Habitat, type Tier } from '../_shared/animals.ts';
 import { dayWindows } from '../_shared/daylight.ts';
 import { askGeminiJson, GeminiError } from '../_shared/gemini.ts';
-import { awardPetXp, progressQuest, REAL } from '../_shared/quest-engine.ts';
+import { awardPetXp, petStage, progressQuest, REAL, rescueDuplicate } from '../_shared/quest-engine.ts';
 import { PIN_HOTSPOT_M, QUEST_LITTER, QUEST_SCENES } from '../_shared/quest-lines.ts';
 import {
   admin,
@@ -284,6 +284,13 @@ Deno.serve(async (req) => {
     ? (/beach|shore/i.test(zone.name_en) ? 'shore' : 'camp')
     : ai.near_water ? 'shore' : 'camp';
   const animal = rollAnimal(habitat, tier);
+  // Already owned? Then this rescue is a duplicate (handled after the XP below).
+  const { data: owned } = await admin
+    .from('pets')
+    .select('species')
+    .eq('user_id', user.id)
+    .eq('species', animal.species)
+    .maybeSingle();
   const { error: animalError } = await admin.from('rescued_animals').insert({
     user_id: user.id,
     species: animal.species,
@@ -320,6 +327,19 @@ Deno.serve(async (req) => {
   // Growth XP only when this cleanup completed a quest step (none for an Adult pet).
   const pet = await awardPetXp(REAL, user.id, quest?.xp ?? 0);
 
+  // Duplicate: completes THAT animal's next quest step (same growth as a normal step), or, if it is
+  // fully grown, just counts the rescue. Then the animal's current stage for the reveal screen.
+  let duplicate = null;
+  if (owned && !animalError) {
+    const { count } = await admin
+      .from('rescued_animals')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', user.id)
+      .eq('species', animal.species);
+    duplicate = await rescueDuplicate(REAL, user.id, animal.species, count ?? 2);
+  }
+  const animalStage = await petStage(REAL, user.id, animal.species);
+
   return json({
     status: 'passed',
     reason_en: reasonEn,
@@ -332,6 +352,8 @@ Deno.serve(async (req) => {
     animal,
     pet: pet ? { ...pet, multiplier: 1 } : null,
     quest,
+    duplicate,
+    animal_stage: animalStage,
     ai,
   });
 });

@@ -164,15 +164,17 @@ type Tables = { pets: 'pets' | 'demo_pets'; quests: 'pet_quests' | 'demo_pet_que
 export const REAL: Tables = { pets: 'pets', quests: 'pet_quests' };
 export const DEMO: Tables = { pets: 'demo_pets', quests: 'demo_pet_quests' };
 
-/** Moves the player's equipped pet's quest forward and saves it. Never throws. */
-export async function progressQuest(t: Tables, userId: string, ev: QuestEvent | 'force'): Promise<QuestOutcome | null> {
+/** Moves the quest of the player's equipped pet (or of `onlySpecies`, for a duplicate rescue)
+ *  forward and saves it. Never throws. */
+export async function progressQuest(
+  t: Tables,
+  userId: string,
+  ev: QuestEvent | 'force',
+  onlySpecies?: string,
+): Promise<QuestOutcome | null> {
   try {
-    const { data: pet } = await admin
-      .from(t.pets)
-      .select('species, level, xp')
-      .eq('user_id', userId)
-      .eq('equipped', true)
-      .maybeSingle();
+    const query = admin.from(t.pets).select('species, level, xp').eq('user_id', userId);
+    const { data: pet } = await (onlySpecies ? query.eq('species', onlySpecies) : query.eq('equipped', true)).maybeSingle();
     if (!pet) return null;
     const species = pet.species as string;
     // An Adult pet is fully grown: its line counts as complete (title earned) and never moves again.
@@ -250,15 +252,22 @@ export async function completeLineIfAdult(t: Tables, userId: string, species: st
   }
 }
 
-/** Gives the equipped pet XP, unless it is already max level (then nothing, and null).
+/** Gives the equipped pet (or `onlySpecies`) XP, unless it is already max level (then nothing, and null).
  *  Returns the XP reply from the database, or null. Never throws. */
-export async function awardPetXp(t: Tables, userId: string, amount: number) {
+export async function awardPetXp(t: Tables, userId: string, amount: number, onlySpecies?: string) {
   try {
     if (amount <= 0) return null;
-    const { data: pet } = await admin.from(t.pets).select('level').eq('user_id', userId).eq('equipped', true).maybeSingle();
+    const query = admin.from(t.pets).select('level').eq('user_id', userId);
+    const { data: pet } = await (onlySpecies ? query.eq('species', onlySpecies) : query.eq('equipped', true)).maybeSingle();
     if (!pet || (pet.level ?? 0) >= MAX_PET_LEVEL) return null;
-    const fn = t.pets === 'pets' ? 'award_pet_xp' : 'demo_award_pet_xp';
-    const { data, error } = await admin.rpc(fn, { p_user: userId, p_amount: amount });
+    const demo = t.pets !== 'pets';
+    const { data, error } = onlySpecies
+      ? await admin.rpc(demo ? 'demo_award_species_xp' : 'award_species_xp', {
+          p_user: userId,
+          p_species: onlySpecies,
+          p_amount: amount,
+        })
+      : await admin.rpc(demo ? 'demo_award_pet_xp' : 'award_pet_xp', { p_user: userId, p_amount: amount });
     if (error) {
       console.error('awarding pet XP failed', error);
       return null;
@@ -267,5 +276,53 @@ export async function awardPetXp(t: Tables, userId: string, amount: number) {
   } catch (e) {
     console.error('awarding pet XP failed', e);
     return null;
+  }
+}
+
+/** What a duplicate rescue did (sent to the app). */
+export type Duplicate = {
+  species: string;
+  /** Already fully grown (quest line complete): just rescued again. */
+  grown: boolean;
+  /** Times this animal has been rescued, this one included. */
+  rescued: number;
+  /** The quest step this duplicate completed (null when grown). */
+  quest: QuestOutcome | null;
+  /** Growth XP from that step (null when none). */
+  pet: Record<string, unknown> | null;
+};
+
+/** A rescued animal the player already owned: complete ITS next quest step (same growth as a
+ *  normal step), or, if it is fully grown, just count the rescue. Never throws. */
+export async function rescueDuplicate(t: Tables, userId: string, species: string, rescued: number): Promise<Duplicate> {
+  try {
+    const [{ data: pet }, { data: row }] = await Promise.all([
+      admin.from(t.pets).select('level').eq('user_id', userId).eq('species', species).maybeSingle(),
+      admin.from(t.quests).select('step').eq('user_id', userId).eq('species', species).maybeSingle(),
+    ]);
+    const steps = QUEST_LINES[species]?.steps.length ?? 0;
+    const level = pet?.level ?? 0;
+    if (level >= MAX_PET_LEVEL || (row && row.step >= steps)) {
+      await completeLineIfAdult(t, userId, species, level);
+      return { species, grown: true, rescued, quest: null, pet: null };
+    }
+    const quest = await progressQuest(t, userId, 'force', species);
+    if (!quest) return { species, grown: false, rescued, quest: null, pet: null }; // could not save: no step
+    const xp = await awardPetXp(t, userId, quest.xp, species);
+    return { species, grown: false, rescued, quest, pet: xp ? { ...xp, multiplier: 1 } : null };
+  } catch (e) {
+    console.error('duplicate rescue failed', e);
+    return { species, grown: false, rescued, quest: null, pet: null };
+  }
+}
+
+/** The current growth stage of one of the player's pets (for the reveal screen). */
+export async function petStage(t: Tables, userId: string, species: string): Promise<'baby' | 'half' | 'adult'> {
+  try {
+    const { data } = await admin.from(t.pets).select('level').eq('user_id', userId).eq('species', species).maybeSingle();
+    const level = data?.level ?? 1;
+    return level >= MAX_PET_LEVEL ? 'adult' : level >= 5 ? 'half' : 'baby';
+  } catch {
+    return 'baby';
   }
 }

@@ -211,6 +211,8 @@ export function CleanFlow({ zoneId }: { zoneId: string | null }) {
           }
           pet={phase.result.pet ?? null}
           quest={phase.result.quest ?? null}
+          stage={phase.result.animal_stage ?? null}
+          duplicate={phase.result.duplicate ?? null}
           onDone={leave}
           onCollection={() => router.replace('/collection')}
         />
