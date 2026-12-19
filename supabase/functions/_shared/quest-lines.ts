@@ -10,15 +10,16 @@
 // Step kinds (checked on the server, see quest-engine.ts):
 //   cleanups        any verified cleanup
 //   litter          a verified cleanup where Gemini saw one of `litter` picked up
-//   places          cleanups in different places (at least PLACE_APART_M apart)
-//   hotspots        cleanups inside a hotspot (distinct: each one a different hotspot)
+//   places          cleanups in different places (at least `apart_m`, default PLACE_APART_M, apart)
+//   hotspots        cleanups inside a hotspot OR within PIN_HOTSPOT_M of a player-reported litter pin
+//                   (distinct: each one a different hotspot/pin)
 //   reports         verified litter reports
 //   clean_reported  a cleanup that clears a spot ANOTHER player reported
 //   evening         a cleanup in the evening, before dark (from real sun times at the place)
 //   sunrise_sunset  a cleanup around sunrise or sunset, while it is light
 //   week            `count` cleanups within 7 days
-// Bonuses (optional): when the cleanup/report is on a beach, in the desert, near water or in an
-// Al Dhafra special zone. "double" = counts twice (or, if the step needs only 1, double step XP);
+// Bonuses (optional): when the cleanup/report is on a beach, in the desert, near water, in a hotspot
+// (or near a reported pin, as above) or in an Al Dhafra special zone. "double" = counts twice (or, if the step needs only 1, double step XP);
 // "instant" = completes the step at once.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -41,7 +42,7 @@ export const QUEST_SCENES = ['beach', 'desert', 'park', 'street', 'other'] as co
 export type QuestScene = (typeof QUEST_SCENES)[number];
 
 export type QuestBonus = {
-  when: 'beach' | 'desert' | 'near_water' | 'special_zone';
+  when: 'beach' | 'desert' | 'near_water' | 'hotspot' | 'special_zone';
   effect: 'double' | 'instant';
   text: QuestText;
 };
@@ -62,6 +63,8 @@ export type QuestStep = {
   litter?: QuestLitter[];
   /** For kind 'hotspots': each cleanup must be in a different hotspot. */
   distinct?: boolean;
+  /** For kind 'places': minimum distance between places (default PLACE_APART_M). */
+  apart_m?: number;
   text: QuestText;
   fact: QuestText;
   bonus?: QuestBonus;
@@ -85,8 +88,12 @@ export const QUEST_XP = {
   line: 60,
 };
 
-/** "Different places" must be at least this far apart. */
+/** "Different places" must be at least this far apart (unless a step sets apart_m). */
 export const PLACE_APART_M = 200;
+
+/** A cleanup this close to a player-reported litter pin also counts as a hotspot for quests.
+ *  (If you change it, change "500 m" in the step texts below too.) */
+export const PIN_HOTSPOT_M = 500;
 
 const BEACH_SAFETY: QuestText = {
   en: 'On a beach, stay on dry sand. Never go into the water.',
@@ -122,7 +129,10 @@ export const QUEST_LINES: Record<string, QuestLine> = {
       {
         kind: 'hotspots',
         count: 1,
-        text: { en: 'Do 1 cleanup inside any hotspot', ar: 'نفّذ تنظيفاً واحداً داخل أي نقطة ساخنة' },
+        text: {
+          en: 'Do 1 cleanup in any hotspot or within 500 m of a reported litter pin',
+          ar: 'نفّذ تنظيفاً واحداً في أي نقطة ساخنة أو على بُعد ٥٠٠ م من دبوس نفايات مُبلّغ عنها',
+        },
         bonus: {
           when: 'beach',
           effect: 'double',
@@ -210,7 +220,10 @@ export const QUEST_LINES: Record<string, QuestLine> = {
         kind: 'hotspots',
         distinct: true,
         count: 2,
-        text: { en: 'Clean in 2 different hotspots', ar: 'نظّف في نقطتين ساخنتين مختلفتين' },
+        text: {
+          en: 'Clean in 2 different hotspots or near 2 different reported litter pins (within 500 m)',
+          ar: 'نظّف في نقطتين ساخنتين مختلفتين أو قرب دبوسَي نفايات مُبلّغ عنها مختلفين (ضمن ٥٠٠ م)',
+        },
         bonus: {
           when: 'special_zone',
           effect: 'instant',
@@ -293,7 +306,10 @@ export const QUEST_LINES: Record<string, QuestLine> = {
       {
         kind: 'hotspots',
         count: 1,
-        text: { en: 'Do 1 cleanup inside a hotspot', ar: 'نفّذ تنظيفاً واحداً داخل نقطة ساخنة' },
+        text: {
+          en: 'Do 1 cleanup in a hotspot or within 500 m of a reported litter pin',
+          ar: 'نفّذ تنظيفاً واحداً في نقطة ساخنة أو على بُعد ٥٠٠ م من دبوس نفايات مُبلّغ عنها',
+        },
         fact: {
           en: 'The International Fund for Houbara Conservation, set up by the UAE, breeds houbaras and releases them into the wild.',
           ar: 'يُكثّر الصندوق الدولي للحفاظ على الحبارى، الذي أسسته الإمارات، طيور الحبارى ويطلقها في البرية.',
@@ -308,30 +324,21 @@ export const QUEST_LINES: Record<string, QuestLine> = {
     title: { en: 'Gazelle Explorer', ar: 'مستكشف الغزلان' },
     steps: [
       {
-        kind: 'hotspots',
-        distinct: true,
-        count: 1,
-        text: { en: 'Clean in 1 hotspot', ar: 'نظّف في نقطة ساخنة واحدة' },
-        fact: {
-          en: 'Sand gazelles are built for desert life and get much of the water they need from the plants they eat.',
-          ar: 'غزال الريم مهيّأ لحياة الصحراء، ويحصل على كثير من الماء الذي يحتاجه من النباتات التي يأكلها.',
-        },
-      },
-      {
-        kind: 'hotspots',
-        distinct: true,
-        count: 2,
-        text: { en: 'Clean in 2 different hotspots', ar: 'نظّف في نقطتين ساخنتين مختلفتين' },
-        fact: {
-          en: 'Sand gazelles have pale, sandy coats that help them blend into the desert.',
-          ar: 'لغزال الريم فراء فاتح بلون الرمل يساعده على الاختفاء في الصحراء.',
-        },
-      },
-      {
-        kind: 'hotspots',
-        distinct: true,
+        kind: 'places',
+        apart_m: 300,
         count: 3,
-        text: { en: 'Clean in 3 different hotspots', ar: 'نظّف في ٣ نقاط ساخنة مختلفة' },
+        text: {
+          en: 'Clean in 3 different places at least 300 m apart',
+          ar: 'نظّف في ٣ أماكن مختلفة يبعد كل منها ٣٠٠ م على الأقل عن الآخر',
+        },
+        bonus: {
+          when: 'hotspot',
+          effect: 'double',
+          text: {
+            en: 'In a hotspot (or within 500 m of a reported litter pin): counts double',
+            ar: 'في نقطة ساخنة (أو على بُعد ٥٠٠ م من دبوس نفايات مُبلّغ عنها): تُحسب مرتين',
+          },
+        },
         fact: {
           en: 'Grazing animals like gazelles can swallow plastic bags and other litter while feeding on plants.',
           ar: 'قد تبتلع الحيوانات الراعية مثل الغزلان الأكياس البلاستيكية وغيرها من النفايات أثناء أكلها للنباتات.',

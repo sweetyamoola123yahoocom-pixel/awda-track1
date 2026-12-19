@@ -6,7 +6,7 @@ import { rollAnimal, type Habitat, type Tier } from '../_shared/animals.ts';
 import { dayWindows } from '../_shared/daylight.ts';
 import { askGeminiJson, GeminiError } from '../_shared/gemini.ts';
 import { progressQuest, REAL } from '../_shared/quest-engine.ts';
-import { QUEST_LITTER, QUEST_SCENES, QUEST_XP } from '../_shared/quest-lines.ts';
+import { PIN_HOTSPOT_M, QUEST_LITTER, QUEST_SCENES, QUEST_XP } from '../_shared/quest-lines.ts';
 import {
   admin,
   distanceMeters,
@@ -259,15 +259,18 @@ Deno.serve(async (req) => {
   const cleanupId = await record('passed', reasonEn, reasonAr, ai);
 
   let cleanedReportedByOther = false;
+  let nearestPin: { id: string } | null = null; // for quests: a reported pin within PIN_HOTSPOT_M counts as a hotspot
   if (hasLocation) {
     const { data: reports } = await admin
       .from('cleanup_spots')
       .select('id, lat, lng, created_by')
       .eq('type', 'reported')
       .eq('status', 'active')
-      .gte('lat', lat - 0.002)
-      .lte('lat', lat + 0.002);
-    const near = (reports ?? []).filter((r) => distanceMeters(lat, lng, r.lat, r.lng) <= REPORT_CLEAR_RADIUS_M);
+      .gte('lat', lat - 0.005)
+      .lte('lat', lat + 0.005);
+    const withDistance = (reports ?? []).map((r) => ({ ...r, d: distanceMeters(lat, lng, r.lat, r.lng) }));
+    nearestPin = withDistance.filter((r) => r.d <= PIN_HOTSPOT_M).sort((a, b) => a.d - b.d)[0] ?? null;
+    const near = withDistance.filter((r) => r.d <= REPORT_CLEAR_RADIUS_M);
     cleanedReportedByOther = near.some((r) => r.created_by && r.created_by !== user.id);
     if (near.length > 0) {
       await admin
@@ -301,7 +304,12 @@ Deno.serve(async (req) => {
     litter: Array.isArray(ai.quest_litter_types) ? ai.quest_litter_types : [],
     scene: String(ai.scene_type ?? 'other'),
     nearWater: ai.near_water === true,
-    zone: zone ? { id: zone.id, is_special: zone.is_special } : null,
+    // A real hotspot first; otherwise a reported litter pin within 500 m also counts as one (quests only).
+    zone: zone
+      ? { id: zone.id, is_special: zone.is_special }
+      : nearestPin
+        ? { id: `pin:${nearestPin.id}`, is_special: false }
+        : null,
     cleanedReportedByOther,
     lat: hasLocation ? lat : null,
     lng: hasLocation ? lng : null,

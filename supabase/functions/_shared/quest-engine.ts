@@ -13,6 +13,8 @@ export type QuestEvent = {
   litter: string[];
   scene: string;
   nearWater: boolean;
+  /** The hotspot the cleanup counts for: a real hotspot, or a reported litter pin within
+   *  PIN_HOTSPOT_M (id "pin:<id>"). Null when neither. */
   zone: { id: string; is_special: boolean } | null;
   cleanedReportedByOther: boolean;
   lat: number | null;
@@ -66,7 +68,7 @@ export function applyEvent(species: string, state: QuestState, ev: QuestEvent | 
         if (cleanup && ev.lat != null && ev.lng != null) {
           const far = seen.every((p) => {
             const [a, b] = p.split(',').map(Number);
-            return distanceMeters(ev.lat!, ev.lng!, a, b) >= PLACE_APART_M;
+            return distanceMeters(ev.lat!, ev.lng!, a, b) >= (step.apart_m ?? PLACE_APART_M);
           });
           if (far) {
             amount = 1;
@@ -110,6 +112,7 @@ export function applyEvent(species: string, state: QuestState, ev: QuestEvent | 
       (b.when === 'beach' && ev.scene === 'beach') ||
       (b.when === 'desert' && ev.scene === 'desert') ||
       (b.when === 'near_water' && ev.nearWater) ||
+      (b.when === 'hotspot' && !!ev.zone) ||
       (b.when === 'special_zone' && !!ev.zone?.is_special);
   }
   if (step.kind === 'week' && ev !== 'force') {
