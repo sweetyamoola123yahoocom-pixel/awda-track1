@@ -1,5 +1,16 @@
 # Dhafra Guardians (حُرّاس الظفرة)
 
+> ## ▶ Start here
+>
+> - **Android APK:** [download dhafra-guardians-v1.0-final.apk](https://github.com/sweetyamoola123yahoocom-pixel/dhafra-guardians-track1/releases/download/v1.0-final/dhafra-guardians-v1.0-final.apk) (GitHub release v1.0-final) · backup: [EAS build page](https://expo.dev/accounts/locdoms-team/projects/dhafra-guardians/builds/0aaae813-28f4-44c4-af64-e39f2f8b4bac)
+> - **Demo video:** https://youtu.be/JRX32CEsjSo
+> - **Demo login:** given in the submission form
+>
+> **Try it in 3 steps**
+> 1. Install the APK (allow "install unknown apps" when Android asks).
+> 2. Log in with the demo account.
+> 3. Turn on **Test mode** in Settings (⚙), then do a cleanup with **Clean here** (BEFORE photo → pick up the litter → AFTER photo), and open **Collection** and **Hotspots**.
+
 **Team Hadouken · Tatweer Hackathon Edition 2 · Track 1 (Environment)**
 
 📋 **Judges: start with [JUDGES.md](JUDGES.md)** (quick start, how it works, anti-cheat, what's real
