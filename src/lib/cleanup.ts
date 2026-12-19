@@ -1,6 +1,7 @@
 import { FunctionsHttpError } from '@supabase/supabase-js';
 
 import type { PetXp } from './pets';
+import type { QuestOutcome } from './quests';
 import { photoBytes } from './photo-bytes';
 import { supabase } from './supabase';
 
@@ -19,6 +20,8 @@ export type CleanupResult =
       animal: { species: string; rarity: Rarity };
       /** XP given to the equipped pet (null if the player has none). */
       pet?: PetXp | null;
+      /** How this cleanup moved the equipped pet's quest (null if it didn't). */
+      quest?: QuestOutcome | null;
     }
   | { status: 'failed'; code: string; reason_en: string; reason_ar: string; cleanup_id?: string }
   | { status: 'error'; code: string };
@@ -79,7 +82,16 @@ export async function verifyCleanup(input: VerifyInput): Promise<CleanupResult> 
 }
 
 export type ReportResult =
-  | { status: 'passed'; reason_en: string; reason_ar: string; report_id: string; animal: { species: string; rarity: Rarity } }
+  | {
+      status: 'passed';
+      reason_en: string;
+      reason_ar: string;
+      report_id: string;
+      animal: { species: string; rarity: Rarity };
+      /** Quest XP for the equipped pet, if the report finished a quest step. */
+      pet?: PetXp | null;
+      quest?: QuestOutcome | null;
+    }
   | { status: 'failed'; code: string; reason_en: string; reason_ar: string }
   | { status: 'error'; code: string };
 

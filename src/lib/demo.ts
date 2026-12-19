@@ -7,6 +7,7 @@ import { useSyncExternalStore } from 'react';
 
 import type { SpeciesId } from './animals';
 import type { Pet, PetXp } from './pets';
+import type { QuestOutcome, QuestProgress } from './quests';
 import { getTestMode, subscribeTestMode } from './settings';
 import { readSetting, writeSetting } from './storage';
 import { supabase } from './supabase';
@@ -55,7 +56,14 @@ export function useDemoMode(): boolean {
   return useSyncExternalStore(subscribe, () => wanted && serverAllows && getTestMode());
 }
 
-type DemoReply = { status?: string; error?: string; pets?: Pet[]; pet?: PetXp };
+type DemoReply = {
+  status?: string;
+  error?: string;
+  pets?: Pet[];
+  quests?: QuestProgress[];
+  pet?: PetXp | null;
+  quest?: QuestOutcome;
+};
 
 async function demoCall(body: Record<string, unknown>): Promise<DemoReply> {
   const { data, error } = await supabase.functions.invoke('demo-mode', { body });
@@ -63,8 +71,10 @@ async function demoCall(body: Record<string, unknown>): Promise<DemoReply> {
   return data as DemoReply;
 }
 
-export async function loadDemoPets(): Promise<Pet[]> {
-  return (await demoCall({ action: 'load' })).pets ?? [];
+/** The demo collection and its demo quest progress (never the real ones). */
+export async function loadDemo(): Promise<{ pets: Pet[]; quests: QuestProgress[] }> {
+  const reply = await demoCall({ action: 'load' });
+  return { pets: reply.pets ?? [], quests: reply.quests ?? [] };
 }
 
 export async function equipDemoPet(species: SpeciesId): Promise<void> {
@@ -78,6 +88,12 @@ export async function demoUnlockAll(): Promise<void> {
 /** +50 XP for the equipped demo pet. */
 export async function demoAddXp(): Promise<PetXp | null> {
   return (await demoCall({ action: 'add_xp' })).pet ?? null;
+}
+
+/** Completes the next quest step of the equipped demo pet (for presentations). */
+export async function demoCompleteStep(): Promise<{ quest: QuestOutcome; pet: PetXp | null } | null> {
+  const reply = await demoCall({ action: 'complete_step' });
+  return reply.quest ? { quest: reply.quest, pet: reply.pet ?? null } : null;
 }
 
 export async function demoReset(): Promise<void> {

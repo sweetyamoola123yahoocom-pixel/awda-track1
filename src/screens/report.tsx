@@ -152,6 +152,8 @@ export function ReportScreen() {
         <AnimalReveal
           species={phase.result.animal.species}
           rarity={phase.result.animal.rarity}
+          pet={phase.result.pet ?? null}
+          quest={phase.result.quest ?? null}
           onDone={leave}
           onCollection={() => router.replace('/collection')}
         />

@@ -1,6 +1,6 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -9,11 +9,21 @@ import { PetSprite } from '@/components/art/pet-sprite';
 import { GameButton } from '@/components/game-button';
 import { BackIcon, StarIcon } from '@/components/icons';
 import { PetGrew } from '@/components/pet-grew';
+import { QuestCelebrate } from '@/components/quest-celebrate';
+import { QuestPanel } from '@/components/quest-panel';
 import { Screen } from '@/components/screen';
 import { useI18n } from '@/i18n';
 import type { StringKey } from '@/i18n/strings';
 import { ANIMALS, animalById, type Animal, type SpeciesId } from '@/lib/animals';
-import { demoAddXp, demoReset, demoUnlockAll, equipDemoPet, loadDemoPets, useDemoMode } from '@/lib/demo';
+import {
+  demoAddXp,
+  demoCompleteStep,
+  demoReset,
+  demoUnlockAll,
+  equipDemoPet,
+  loadDemo,
+  useDemoMode,
+} from '@/lib/demo';
 import {
   addTestXp,
   equipPet,
@@ -26,11 +36,25 @@ import {
   type Pet,
   type PetXp,
 } from '@/lib/pets';
+import {
+  loadQuests,
+  questLine,
+  QUEST_XP,
+  stepsDone,
+  type QuestOutcome,
+  type QuestProgress,
+} from '@/lib/quests';
 import { useTestMode } from '@/lib/settings';
 import { supabase } from '@/lib/supabase';
 import { colors, radius, rarityColors, space, type Rarity } from '@/theme';
 
-type Stats = { counts: Record<string, number>; rescued: number; cleanups: number; pets: Record<string, Pet> };
+type Stats = {
+  counts: Record<string, number>;
+  rescued: number;
+  cleanups: number;
+  pets: Record<string, Pet>;
+  quests: Record<string, QuestProgress>;
+};
 
 const RARITY_LABEL: Record<Rarity, StringKey> = {
   common: 'rarityCommon',
@@ -45,18 +69,20 @@ const SORTED = [...ANIMALS].sort(
 async function loadStats(demo: boolean): Promise<Stats> {
   // ⚠️ DEMO MODE — show only the separate demo collection; real data is not loaded or changed.
   if (demo) {
-    const pets = await loadDemoPets();
+    const { pets, quests } = await loadDemo();
     return {
       counts: Object.fromEntries(pets.map((p) => [p.species, 1])),
       rescued: pets.length,
       cleanups: 0,
       pets: Object.fromEntries(pets.map((p) => [p.species, p])),
+      quests: Object.fromEntries(quests.map((q) => [q.species, q])),
     };
   }
-  const [animals, cleanups, pets] = await Promise.all([
+  const [animals, cleanups, pets, quests] = await Promise.all([
     supabase.from('rescued_animals').select('species'),
     supabase.from('cleanups').select('id', { count: 'exact', head: true }).eq('status', 'passed'),
     loadPets(),
+    loadQuests().catch(() => [] as QuestProgress[]), // quests are extra: never block the collection
   ]);
   if (animals.error) throw animals.error;
   if (cleanups.error) throw cleanups.error;
@@ -67,6 +93,7 @@ async function loadStats(demo: boolean): Promise<Stats> {
     rescued: animals.data?.length ?? 0,
     cleanups: cleanups.count ?? 0,
     pets: Object.fromEntries(pets.map((p) => [p.species, p])),
+    quests: Object.fromEntries(quests.map((q) => [q.species, q])),
   };
 }
 
@@ -76,6 +103,8 @@ export function CollectionScreen() {
   const [loaded, setStats] = useState<(Stats & { demo: boolean }) | null>(null);
   const [failed, setFailed] = useState(false);
   const [grew, setGrew] = useState<PetXp | null>(null);
+  const [celebrate, setCelebrate] = useState<{ quest: QuestOutcome; pet: PetXp | null } | null>(null);
+  const [questFor, setQuestFor] = useState<SpeciesId | null>(null);
   const [busy, setBusy] = useState(false);
   const [hop, setHop] = useState(0);
   // ⚠️ TEST MODE — the +50 XP button exists only when test mode is on here AND on the server.
@@ -115,6 +144,9 @@ export function CollectionScreen() {
   const stats = loaded && loaded.demo === demo ? loaded : null;
   const found = stats ? ANIMALS.filter((a) => (stats.counts[a.id] ?? 0) > 0).length : 0;
   const equippedPet = stats ? Object.values(stats.pets).find((p) => p.equipped) ?? null : null;
+  const equippedQuestDone =
+    !!stats && !!equippedPet &&
+    stepsDone(equippedPet.species, stats.quests[equippedPet.species]) >= (questLine(equippedPet.species)?.steps.length ?? 0);
 
   async function onEquip(species: SpeciesId) {
     if (busy) return;
@@ -159,6 +191,22 @@ export function CollectionScreen() {
       if (result) setHop((h) => h + 1);
       if (result?.grew) setGrew(result);
     });
+  }
+
+  function onDemoStep() {
+    runDemo(async () => {
+      const result = await demoCompleteStep();
+      if (!result) return;
+      if (result.pet) setHop((h) => h + 1);
+      setCelebrate(result);
+    });
+  }
+
+  // After the quest celebration, show "your pet grew" if the XP made it grow.
+  function closeCelebrate() {
+    const pet = celebrate?.pet;
+    setCelebrate(null);
+    if (pet?.grew) setGrew(pet);
   }
 
   function onDemoReset() {
@@ -237,12 +285,26 @@ export function CollectionScreen() {
                 disabled={busy || !equippedPet}
                 onPress={onDemoXp}
               />
+              <GameButton
+                label={t('demoCompleteStep')}
+                tone="sunset"
+                size="md"
+                disabled={busy || !equippedPet || equippedQuestDone}
+                onPress={onDemoStep}
+              />
               <GameButton label={t('demoReset')} tone="sand" size="md" disabled={busy} onPress={onDemoReset} />
             </View>
           )}
 
           {equippedPet && (
-            <EquippedCard pet={equippedPet} hop={hop} showTestButton={testAllowed} busy={busy} onTestXp={onTestXp} />
+            <EquippedCard
+              pet={equippedPet}
+              quest={stats.quests[equippedPet.species]}
+              hop={hop}
+              showTestButton={testAllowed}
+              busy={busy}
+              onTestXp={onTestXp}
+            />
           )}
 
           {stats.rescued === 0 && (
@@ -258,14 +320,20 @@ export function CollectionScreen() {
                 animal={a}
                 count={stats.counts[a.id] ?? 0}
                 pet={stats.pets[a.id] ?? null}
+                quest={stats.quests[a.id]}
                 index={i}
                 busy={busy}
                 onEquip={() => onEquip(a.id)}
+                onQuest={() => setQuestFor(a.id)}
               />
             ))}
           </View>
         </ScrollView>
       )}
+      {questFor && stats && (
+        <QuestSheet species={questFor} quest={stats.quests[questFor]} onClose={() => setQuestFor(null)} />
+      )}
+      {celebrate && <QuestCelebrate quest={celebrate.quest} stage={celebrate.pet?.stage} onClose={closeCelebrate} />}
       {grew && <PetGrew species={grew.species} from={grew.stage_before} to={grew.stage} onClose={() => setGrew(null)} />}
     </Screen>
   );
@@ -293,14 +361,45 @@ function XpBar({ pet, height = 8 }: { pet: Pet; height?: number }) {
   );
 }
 
+/** A pet's quest line, opened from its card in the grid. */
+function QuestSheet({
+  species,
+  quest,
+  onClose,
+}: {
+  species: SpeciesId;
+  quest: QuestProgress | undefined;
+  onClose: () => void;
+}) {
+  const { t, isRTL } = useI18n();
+  const insets = useSafeAreaInsets();
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+      <Pressable style={styles.sheetDim} onPress={onClose} accessibilityLabel={t('close')} />
+      <View
+        style={[
+          styles.sheet,
+          { paddingBottom: insets.bottom + space.lg, direction: isRTL ? 'rtl' : 'ltr' },
+        ]}>
+        <ScrollView contentContainerStyle={styles.sheetContent}>
+          <QuestPanel species={species} progress={quest} />
+        </ScrollView>
+        <GameButton label={t('close')} tone="sand" size="md" onPress={onClose} />
+      </View>
+    </Modal>
+  );
+}
+
 function EquippedCard({
   pet,
+  quest,
   hop,
   showTestButton,
   busy,
   onTestXp,
 }: {
   pet: Pet;
+  quest: QuestProgress | undefined;
   hop: number;
   showTestButton: boolean;
   busy: boolean;
@@ -333,8 +432,11 @@ function EquippedCard({
         </View>
       </View>
       <AppText variant="small" color={colors.inkSoft}>
-        {t('equippedHint')}
+        {t('equippedHint', { base: QUEST_XP.cleanup, step: QUEST_XP.step, line: QUEST_XP.line })}
       </AppText>
+      <View style={styles.questBox}>
+        <QuestPanel species={pet.species} progress={quest} />
+      </View>
       {showTestButton && (
         <GameButton label={t('testAddXp')} tone="sand" size="md" loading={busy} onPress={onTestXp} />
       )}
@@ -346,16 +448,20 @@ function AnimalCard({
   animal,
   count,
   pet,
+  quest,
   index,
   busy,
   onEquip,
+  onQuest,
 }: {
   animal: Animal;
   count: number;
   pet: Pet | null;
+  quest: QuestProgress | undefined;
   index: number;
   busy: boolean;
   onEquip: () => void;
+  onQuest: () => void;
 }) {
   const { t, lang } = useI18n();
   const owned = count > 0;
@@ -394,6 +500,19 @@ function AnimalCard({
             {t('petLevel', { level })} · {t(STAGE_LABEL[stage])}
           </AppText>
           <XpBar pet={pet} />
+          {questLine(animal.id) && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={onQuest}
+              style={({ pressed }) => [styles.questChip, pressed && styles.pressed]}>
+              {stepsDone(animal.id, quest) >= (questLine(animal.id)?.steps.length ?? 0) && (
+                <StarIcon size={12} color={colors.goldDeep} />
+              )}
+              <AppText variant="label" color={colors.teal}>
+                {t('questChip', { done: stepsDone(animal.id, quest), total: questLine(animal.id)?.steps.length ?? 0 })}
+              </AppText>
+            </Pressable>
+          )}
           {pet.equipped ? (
             <View style={styles.equippedBadge}>
               <StarIcon size={12} color={colors.goldDeep} />
@@ -470,6 +589,27 @@ const styles = StyleSheet.create({
   },
   cardFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },
   petInfo: { gap: 4, marginTop: space.xs },
+  questChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    borderRadius: radius.pill,
+    borderWidth: 2,
+    borderColor: colors.teal,
+    paddingVertical: 2,
+  },
+  questBox: { backgroundColor: colors.sand, borderRadius: radius.lg, padding: space.sm },
+  sheetDim: { flex: 1, backgroundColor: 'rgba(9,59,63,0.5)' },
+  sheet: {
+    maxHeight: '85%',
+    backgroundColor: colors.sandLight,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    padding: space.lg,
+    gap: space.md,
+  },
+  sheetContent: { paddingBottom: space.sm },
   xpTrack: { borderRadius: radius.pill, backgroundColor: colors.sandDeep, overflow: 'hidden' },
   xpFill: { height: '100%', borderRadius: radius.pill, backgroundColor: colors.gold },
   equipButton: {

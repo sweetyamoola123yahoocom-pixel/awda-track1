@@ -210,6 +210,7 @@ export function CleanFlow({ zoneId }: { zoneId: string | null }) {
             phase.result.tier === 'special' ? t('tierSpecial') : phase.result.tier === 'zone' ? t('tierZone') : null
           }
           pet={phase.result.pet ?? null}
+          quest={phase.result.quest ?? null}
           onDone={leave}
           onCollection={() => router.replace('/collection')}
         />

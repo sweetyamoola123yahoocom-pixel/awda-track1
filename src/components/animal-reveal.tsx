@@ -22,11 +22,13 @@ import { PetSprite } from '@/components/art/pet-sprite';
 import { GameButton } from '@/components/game-button';
 import { StarIcon } from '@/components/icons';
 import { PetGrew } from '@/components/pet-grew';
+import { QuestCelebrate } from '@/components/quest-celebrate';
 import { Screen } from '@/components/screen';
 import { useI18n } from '@/i18n';
 import type { StringKey } from '@/i18n/strings';
 import { animalById } from '@/lib/animals';
 import type { PetXp } from '@/lib/pets';
+import { pick, type QuestOutcome } from '@/lib/quests';
 import { colors, radius, rarityColors, space, type Rarity } from '@/theme';
 
 type Props = {
@@ -36,6 +38,8 @@ type Props = {
   bonusLabel?: string | null;
   /** XP the equipped pet got for this cleanup. */
   pet?: PetXp | null;
+  /** How this action moved the equipped pet's quest. */
+  quest?: QuestOutcome | null;
   onCollection: () => void;
   onDone: () => void;
 };
@@ -49,20 +53,22 @@ const RARITY_LABEL: Record<Rarity, StringKey> = {
 const SHAKE_MS = 1500;
 
 /** Three beats: a sand orb wobbles → bursts into rays in the rarity colour → the animal springs in. */
-export function AnimalReveal({ species, rarity, bonusLabel, pet, onCollection, onDone }: Props) {
+export function AnimalReveal({ species, rarity, bonusLabel, pet, quest, onCollection, onDone }: Props) {
   const { t, lang } = useI18n();
   const insets = useSafeAreaInsets();
   const animal = animalById(species);
   const tint = rarityColors[rarity].main;
   const [revealed, setRevealed] = useState(false);
   const [showGrew, setShowGrew] = useState(false);
+  const [showQuest, setShowQuest] = useState(false);
 
-  // If the pet reached a new stage, celebrate a moment after the reveal.
+  // A moment after the reveal: first the quest celebration (if a step was completed), then
+  // "your pet grew" (if it reached a new stage).
   useEffect(() => {
-    if (!revealed || !pet?.grew) return;
-    const id = setTimeout(() => setShowGrew(true), 1800);
+    if (!revealed || !(quest?.step_done || pet?.grew)) return;
+    const id = setTimeout(() => (quest?.step_done ? setShowQuest(true) : setShowGrew(true)), 1800);
     return () => clearTimeout(id);
-  }, [revealed, pet?.grew]);
+  }, [revealed, pet?.grew, quest?.step_done]);
 
   const wobble = useSharedValue(0);
   const orb = useSharedValue(1);
@@ -159,6 +165,7 @@ export function AnimalReveal({ species, rarity, bonusLabel, pet, onCollection, o
               </Animated.View>
             )}
             {!!pet && <XpChip pet={pet} />}
+            {!!quest && <QuestChip quest={quest} />}
             {!!fact && (
               <Animated.View entering={FadeInDown.delay(400).springify()} style={styles.fact}>
                 <AppText variant="label" color={colors.teal}>
@@ -173,6 +180,16 @@ export function AnimalReveal({ species, rarity, bonusLabel, pet, onCollection, o
             <GameButton label={t('backToMap')} tone="sand" onPress={onDone} />
           </Animated.View>
         </>
+      )}
+      {showQuest && quest && (
+        <QuestCelebrate
+          quest={quest}
+          stage={pet?.stage}
+          onClose={() => {
+            setShowQuest(false);
+            if (pet?.grew) setShowGrew(true);
+          }}
+        />
       )}
       {showGrew && pet && (
         <PetGrew species={pet.species} from={pet.stage_before} to={pet.stage} onClose={() => setShowGrew(false)} />
@@ -203,6 +220,20 @@ function XpChip({ pet }: { pet: PetXp }) {
           {pet.multiplier === 3 ? ` · ${t('xpBonusSpecial')}` : pet.multiplier === 2 ? ` · ${t('xpBonusZone')}` : ''}
         </AppText>
       </View>
+    </Animated.View>
+  );
+}
+
+function QuestChip({ quest }: { quest: QuestOutcome }) {
+  const { t, lang } = useI18n();
+  return (
+    <Animated.View entering={ZoomIn.delay(420).springify().damping(10)} style={styles.quest}>
+      <StarIcon size={14} color={colors.goldDeep} />
+      <AppText variant="small" color={colors.ink} style={styles.questText}>
+        {quest.step_done
+          ? `${quest.line_done ? t('questLineDone') : t('questStepDone')} · ${pick(quest.step_text, lang)}`
+          : t('questProgressChip', { have: quest.progress, count: quest.count, step: pick(quest.step_text, lang) })}
+      </AppText>
     </Animated.View>
   );
 }
@@ -284,4 +315,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.md,
     paddingVertical: space.xs,
   },
+  quest: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
+    backgroundColor: colors.sandLight,
+    borderRadius: radius.lg,
+    paddingHorizontal: space.md,
+    paddingVertical: space.xs,
+    maxWidth: '100%',
+  },
+  questText: { flexShrink: 1 },
 });

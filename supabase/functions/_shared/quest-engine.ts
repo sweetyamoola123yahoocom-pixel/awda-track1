@@ -1,0 +1,199 @@
+// Quest engine: moves the EQUIPPED pet's quest forward on the server.
+// The quest lines themselves live in quest-lines.ts (the one config file).
+// Real progress is in pet_quests; Demo mode uses demo_pet_quests (never mixed).
+import { PLACE_APART_M, QUEST_LINES, QUEST_XP, type QuestText } from './quest-lines.ts';
+import { admin, distanceMeters } from './server.ts';
+
+export type QuestState = { step: number; progress: number; seen: string[]; times: number[] };
+
+/** What happened, as checked by the server. */
+export type QuestEvent = {
+  kind: 'cleanup' | 'report';
+  at: number; // ms
+  litter: string[];
+  scene: string;
+  nearWater: boolean;
+  zone: { id: string; is_special: boolean } | null;
+  cleanedReportedByOther: boolean;
+  lat: number | null;
+  lng: number | null;
+  evening: boolean;
+  sunriseSunset: boolean;
+};
+
+/** Sent to the app so it can show progress and celebrate. */
+export type QuestOutcome = {
+  species: string;
+  line: QuestText;
+  step_index: number; // the step this action counted toward
+  step_count: number; // steps in the line
+  step_text: QuestText;
+  fact: QuestText;
+  progress: number;
+  count: number;
+  step_done: boolean;
+  line_done: boolean;
+  bonus: boolean;
+  xp: number; // quest XP from this action (0 if the step isn't finished yet)
+  title: QuestText | null; // earned when the line is complete
+};
+
+const WEEK_MS = 7 * 86_400_000;
+
+export const emptyState = (): QuestState => ({ step: 0, progress: 0, seen: [], times: [] });
+
+/** Pure: how one event changes the quest of `species`. Returns null when nothing changed. */
+export function applyEvent(species: string, state: QuestState, ev: QuestEvent | 'force') {
+  const line = QUEST_LINES[species];
+  if (!line || state.step >= line.steps.length) return null;
+  const step = line.steps[state.step];
+  const cleanup = ev !== 'force' && ev.kind === 'cleanup';
+  let seen = state.seen;
+  let times = state.times;
+  let amount = 0;
+
+  if (ev === 'force') {
+    amount = step.count; // demo only: complete the step
+  } else {
+    switch (step.kind) {
+      case 'cleanups':
+        if (cleanup) amount = 1;
+        break;
+      case 'litter':
+        if (cleanup && (step.litter ?? []).some((l) => ev.litter.includes(l))) amount = 1;
+        break;
+      case 'places':
+        if (cleanup && ev.lat != null && ev.lng != null) {
+          const far = seen.every((p) => {
+            const [a, b] = p.split(',').map(Number);
+            return distanceMeters(ev.lat!, ev.lng!, a, b) >= PLACE_APART_M;
+          });
+          if (far) {
+            amount = 1;
+            seen = [...seen, `${ev.lat.toFixed(5)},${ev.lng.toFixed(5)}`];
+          }
+        }
+        break;
+      case 'hotspots':
+        if (cleanup && ev.zone && !(step.distinct && seen.includes(ev.zone.id))) {
+          amount = 1;
+          seen = [...seen, ev.zone.id];
+        }
+        break;
+      case 'reports':
+        if (ev.kind === 'report') amount = 1;
+        break;
+      case 'clean_reported':
+        if (cleanup && ev.cleanedReportedByOther) amount = 1;
+        break;
+      case 'evening':
+        if (cleanup && ev.evening) amount = 1;
+        break;
+      case 'sunrise_sunset':
+        if (cleanup && ev.sunriseSunset) amount = 1;
+        break;
+      case 'week':
+        if (cleanup) {
+          times = [...times.filter((t) => ev.at - t < WEEK_MS), ev.at];
+          amount = 1;
+        }
+        break;
+    }
+  }
+  if (amount === 0) return null;
+
+  let bonus = false;
+  let progress: number;
+  if (ev !== 'force' && step.bonus) {
+    const b = step.bonus;
+    bonus =
+      (b.when === 'beach' && ev.scene === 'beach') ||
+      (b.when === 'desert' && ev.scene === 'desert') ||
+      (b.when === 'near_water' && ev.nearWater) ||
+      (b.when === 'special_zone' && !!ev.zone?.is_special);
+  }
+  if (step.kind === 'week' && ev !== 'force') {
+    progress = Math.min(step.count, times.length);
+  } else if (bonus && step.bonus!.effect === 'instant') {
+    progress = step.count;
+  } else {
+    progress = Math.min(step.count, state.progress + (bonus ? amount * 2 : amount));
+  }
+
+  const stepDone = progress >= step.count;
+  const lineDone = stepDone && state.step === line.steps.length - 1;
+  // "Counts double" on a 1-step goal can't count twice, so it doubles the step XP instead.
+  const doubleXp = bonus && step.bonus!.effect === 'double' && step.count === 1;
+  const xp = stepDone ? QUEST_XP.step * (doubleXp ? 2 : 1) + (lineDone ? QUEST_XP.line : 0) : 0;
+
+  const next: QuestState = stepDone
+    ? { step: state.step + 1, progress: 0, seen: [], times: [] }
+    : { step: state.step, progress, seen, times };
+  const outcome: QuestOutcome = {
+    species,
+    line: line.name,
+    step_index: state.step,
+    step_count: line.steps.length,
+    step_text: step.text,
+    fact: step.fact,
+    progress,
+    count: step.count,
+    step_done: stepDone,
+    line_done: lineDone,
+    bonus,
+    xp,
+    title: lineDone ? line.title : null,
+  };
+  return { next, outcome };
+}
+
+type Tables = { pets: 'pets' | 'demo_pets'; quests: 'pet_quests' | 'demo_pet_quests' };
+export const REAL: Tables = { pets: 'pets', quests: 'pet_quests' };
+export const DEMO: Tables = { pets: 'demo_pets', quests: 'demo_pet_quests' };
+
+/** Moves the player's equipped pet's quest forward and saves it. Never throws. */
+export async function progressQuest(t: Tables, userId: string, ev: QuestEvent | 'force'): Promise<QuestOutcome | null> {
+  try {
+    const { data: pet } = await admin.from(t.pets).select('species').eq('user_id', userId).eq('equipped', true).maybeSingle();
+    if (!pet) return null;
+    const species = pet.species as string;
+    const { data: row } = await admin
+      .from(t.quests)
+      .select('step, progress, state')
+      .eq('user_id', userId)
+      .eq('species', species)
+      .maybeSingle();
+    const state: QuestState = row
+      ? {
+          step: row.step,
+          progress: row.progress,
+          seen: Array.isArray(row.state?.seen) ? row.state.seen : [],
+          times: Array.isArray(row.state?.times) ? row.state.times : [],
+        }
+      : emptyState();
+    const result = applyEvent(species, state, ev);
+    if (!result) return null;
+    const { next, outcome } = result;
+    const now = new Date().toISOString();
+    const { error } = await admin.from(t.quests).upsert(
+      {
+        user_id: userId,
+        species,
+        step: next.step,
+        progress: next.progress,
+        state: { seen: next.seen, times: next.times },
+        completed_at: outcome.line_done ? now : null,
+        updated_at: now,
+      },
+      { onConflict: 'user_id,species' },
+    );
+    if (error) {
+      console.error('saving quest failed', error);
+      return null;
+    }
+    return outcome;
+  } catch (e) {
+    console.error('quest progress failed', e);
+    return null;
+  }
+}

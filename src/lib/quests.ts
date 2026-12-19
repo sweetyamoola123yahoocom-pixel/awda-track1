@@ -1,0 +1,52 @@
+// Pet quest lines in the app. The quest lines come from the ONE config file shared with the server:
+// supabase/functions/_shared/quest-lines.ts. Progress is only ever changed by the server.
+
+import {
+  QUEST_LINES,
+  QUEST_XP,
+  type QuestLine,
+  type QuestStep,
+  type QuestText,
+} from '../../supabase/functions/_shared/quest-lines';
+
+import type { SpeciesId } from './animals';
+import { supabase } from './supabase';
+
+export { QUEST_LINES, QUEST_XP, type QuestLine, type QuestStep, type QuestText };
+
+/** Saved progress of one pet's quest line (no row yet = nothing done). */
+export type QuestProgress = { species: SpeciesId; step: number; progress: number; completed_at: string | null };
+
+/** What the server says after a cleanup, report or demo step (see quest-engine.ts). */
+export type QuestOutcome = {
+  species: SpeciesId;
+  line: QuestText;
+  step_index: number;
+  step_count: number;
+  step_text: QuestText;
+  fact: QuestText;
+  progress: number;
+  count: number;
+  step_done: boolean;
+  line_done: boolean;
+  bonus: boolean;
+  xp: number;
+  title: QuestText | null;
+};
+
+export const questLine = (species: SpeciesId): QuestLine | undefined => QUEST_LINES[species];
+
+export const pick = (text: QuestText, lang: string) => (lang === 'ar' ? text.ar : text.en);
+
+/** Steps done so far (0 … number of steps). */
+export function stepsDone(species: SpeciesId, p: QuestProgress | undefined): number {
+  const line = questLine(species);
+  if (!line) return 0;
+  return Math.min(p?.step ?? 0, line.steps.length);
+}
+
+export async function loadQuests(): Promise<QuestProgress[]> {
+  const { data, error } = await supabase.from('pet_quests').select('species, step, progress, completed_at');
+  if (error) throw error;
+  return (data ?? []) as QuestProgress[];
+}

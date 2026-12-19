@@ -5,8 +5,11 @@
 // { action: 'equip', species }       → equip a demo pet
 // { action: 'unlock_all' }           → all 8 animals at level 1 (Baby)
 // { action: 'add_xp' }               → +50 XP for the equipped demo pet
-// { action: 'reset' }                → wipe the player's demo collection
+// { action: 'complete_step' }        → complete the next quest step of the equipped demo pet
+// { action: 'reset' }                → wipe the player's demo collection and demo quests
+// Replies with the demo pets and demo quest progress (never the real ones).
 // When the ALLOW_TEST_MODE secret is not "true", every call is refused.
+import { DEMO, progressQuest } from '../_shared/quest-engine.ts';
 import { admin, getCaller, json, preflight } from '../_shared/server.ts';
 
 const DEMO_XP = 50;
@@ -32,35 +35,58 @@ Deno.serve(async (req) => {
     return data ?? [];
   }
 
+  async function quests() {
+    const { data, error } = await admin
+      .from('demo_pet_quests')
+      .select('species, step, progress, completed_at')
+      .eq('user_id', user!.id);
+    if (error) throw error;
+    return data ?? [];
+  }
+
   try {
     switch (action) {
       case 'load':
-        return json({ status: 'ok', pets: await pets() });
+        return json({ status: 'ok', pets: await pets(), quests: await quests() });
 
       case 'equip': {
         if (typeof body.species !== 'string') return json({ error: 'bad_request' }, 400);
         const { error } = await admin.rpc('demo_equip_pet', { p_user: user.id, p_species: body.species });
         if (error) return json({ error: 'pet_not_owned' }, 400);
-        return json({ status: 'ok', pets: await pets() });
+        return json({ status: 'ok', pets: await pets(), quests: await quests() });
       }
 
       case 'unlock_all': {
         const { error } = await admin.rpc('demo_unlock_all', { p_user: user.id });
         if (error) throw error;
-        return json({ status: 'ok', pets: await pets() });
+        return json({ status: 'ok', pets: await pets(), quests: await quests() });
       }
 
       case 'add_xp': {
         const { data: pet, error } = await admin.rpc('demo_award_pet_xp', { p_user: user.id, p_amount: DEMO_XP });
         if (error) throw error;
         if (!pet) return json({ error: 'no_pet' }, 400);
-        return json({ status: 'ok', pet: { ...pet, multiplier: 1 }, pets: await pets() });
+        return json({ status: 'ok', pet: { ...pet, multiplier: 1 }, pets: await pets(), quests: await quests() });
+      }
+
+      case 'complete_step': {
+        const quest = await progressQuest(DEMO, user.id, 'force');
+        if (!quest) return json({ error: 'no_quest_step' }, 400);
+        const { data: pet, error } = await admin.rpc('demo_award_pet_xp', { p_user: user.id, p_amount: quest.xp });
+        if (error) throw error;
+        return json({
+          status: 'ok',
+          quest,
+          pet: pet ? { ...pet, multiplier: 1 } : null,
+          pets: await pets(),
+          quests: await quests(),
+        });
       }
 
       case 'reset': {
         const { error } = await admin.rpc('demo_reset', { p_user: user.id });
         if (error) throw error;
-        return json({ status: 'ok', pets: [] });
+        return json({ status: 'ok', pets: [], quests: [] });
       }
 
       default:

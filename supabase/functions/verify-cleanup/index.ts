@@ -1,8 +1,12 @@
 // verify-cleanup: checks a BEFORE + AFTER photo pair and, on a pass, rescues an animal.
 // Clean anywhere outdoors = normal odds; inside your zone = better; inside a special Al Dhafra zone = best.
+// XP: +5 for the equipped pet, plus quest XP when the cleanup moves its quest line forward.
 // Order: cheap checks first (time, reused photos), then Gemini.
 import { rollAnimal, type Habitat, type Tier } from '../_shared/animals.ts';
+import { dayWindows } from '../_shared/daylight.ts';
 import { askGeminiJson, GeminiError } from '../_shared/gemini.ts';
+import { progressQuest, REAL } from '../_shared/quest-engine.ts';
+import { QUEST_LITTER, QUEST_SCENES, QUEST_XP } from '../_shared/quest-lines.ts';
 import {
   admin,
   distanceMeters,
@@ -19,7 +23,8 @@ const MAX_AGE_MS = 30 * 60 * 1000; // BEFORE upload → now
 const SPECIAL_COOLDOWN_MS = 12 * 60 * 60 * 1000; // special-zone odds once per zone per player per 12 h
 const REPORT_CLEAR_RADIUS_M = 100; // a passed cleanup clears reported litter this close
 const DAILY_ATTEMPT_LIMIT = 10; // finished cleanup attempts (pass or fail) per player per UAE day
-const PET_XP_BASE = 10; // XP for the equipped pet per verified cleanup: x2 in your zone, x3 in an Al Dhafra zone
+const PET_XP_BASE = QUEST_XP.cleanup; // +5 for the equipped pet per verified cleanup (quests give the rest)
+const ABU_DHABI = { lat: 24.4539, lng: 54.3773 }; // sun times when the phone sent no location
 const UAE_OFFSET_MS = 4 * 60 * 60 * 1000; // UAE time is UTC+4 all year
 
 /** Midnight today in UAE time, as an ISO timestamp. */
@@ -37,6 +42,8 @@ type AiResult = {
   near_water: boolean;
   litter_items: number;
   litter_types: string[];
+  quest_litter_types?: string[];
+  scene_type?: string;
   verdict: 'pass' | 'fail';
   reason_en: string;
   reason_ar: string;
@@ -58,13 +65,16 @@ const SCHEMA = {
     near_water: { type: 'boolean' },
     litter_items: { type: 'integer', minimum: 0 },
     litter_types: { type: 'array', items: { type: 'string', enum: LITTER_TYPES } },
+    quest_litter_types: { type: 'array', items: { type: 'string', enum: [...QUEST_LITTER] } },
+    scene_type: { type: 'string', enum: [...QUEST_SCENES] },
     verdict: { type: 'string', enum: ['pass', 'fail'] },
     reason_en: { type: 'string' },
     reason_ar: { type: 'string' },
   },
   required: [
     'before_has_litter', 'after_is_clean', 'same_place', 'is_screen_or_printed_photo', 'is_outdoors',
-    'near_water', 'litter_items', 'litter_types', 'verdict', 'reason_en', 'reason_ar',
+    'near_water', 'litter_items', 'litter_types', 'quest_litter_types', 'scene_type', 'verdict', 'reason_en',
+    'reason_ar',
   ],
 };
 
@@ -81,6 +91,8 @@ Decide:
 - near_water: the place is a beach, coast, shoreline, marina, creek or lake edge.
 - litter_items: approximate number of litter items in Image 1.
 - litter_types: the kinds of litter in Image 1, from the allowed list.
+- quest_litter_types: the kinds of litter visible in Image 1 that are gone in Image 2, from: plastic_bags, plastic_bottles, cans (drink cans, food tins), rope_string (rope, string, cord, fishing line), small_plastic_pieces (small broken bits of plastic, bottle caps, plastic fragments), cardboard (cardboard or paper), other. List every kind that applies; empty if none.
+- scene_type: the kind of place: beach (sand or shore by the sea), desert (open sand or dunes away from the sea), park (park, garden, grass, playground), street (street, pavement, car park, building area), other.
 - verdict: "pass" only if before_has_litter AND after_is_clean AND same_place AND NOT is_screen_or_printed_photo. Do NOT use is_outdoors for the verdict.
 - reason_en: one short, friendly sentence for the player (max 20 words) explaining the verdict; if it failed, say what to do differently. Do not mention indoors/outdoors.
 - reason_ar: the same sentence in simple Modern Standard Arabic.
@@ -246,15 +258,17 @@ Deno.serve(async (req) => {
   // 4. Passed: record, clear nearby reported litter, rescue an animal.
   const cleanupId = await record('passed', reasonEn, reasonAr, ai);
 
+  let cleanedReportedByOther = false;
   if (hasLocation) {
     const { data: reports } = await admin
       .from('cleanup_spots')
-      .select('id, lat, lng')
+      .select('id, lat, lng, created_by')
       .eq('type', 'reported')
       .eq('status', 'active')
       .gte('lat', lat - 0.002)
       .lte('lat', lat + 0.002);
     const near = (reports ?? []).filter((r) => distanceMeters(lat, lng, r.lat, r.lng) <= REPORT_CLEAR_RADIUS_M);
+    cleanedReportedByOther = near.some((r) => r.created_by && r.created_by !== user.id);
     if (near.length > 0) {
       await admin
         .from('cleanup_spots')
@@ -277,11 +291,28 @@ Deno.serve(async (req) => {
   });
   if (animalError) console.error('saving animal failed', animalError);
 
-  // XP for the equipped pet (the first rescued animal is equipped automatically).
-  const xpMultiplier = zone ? (zone.is_special ? 3 : 2) : 1;
+  // Quest: only the equipped pet's quest line moves (the first rescued animal is equipped automatically).
+  // Time of day comes from the real sun at the spot, using Storage's upload time of the AFTER photo.
+  const at = upAfter.getTime();
+  const sky = dayWindows(hasLocation ? lat : ABU_DHABI.lat, hasLocation ? lng : ABU_DHABI.lng, at);
+  const quest = await progressQuest(REAL, user.id, {
+    kind: 'cleanup',
+    at,
+    litter: Array.isArray(ai.quest_litter_types) ? ai.quest_litter_types : [],
+    scene: String(ai.scene_type ?? 'other'),
+    nearWater: ai.near_water === true,
+    zone: zone ? { id: zone.id, is_special: zone.is_special } : null,
+    cleanedReportedByOther,
+    lat: hasLocation ? lat : null,
+    lng: hasLocation ? lng : null,
+    evening: sky.evening,
+    sunriseSunset: sky.sunriseSunset,
+  });
+
+  // XP for the equipped pet: +5 per cleanup plus any quest XP.
   const { data: pet, error: petError } = await admin.rpc('award_pet_xp', {
     p_user: user.id,
-    p_amount: PET_XP_BASE * xpMultiplier,
+    p_amount: PET_XP_BASE + (quest?.xp ?? 0),
   });
   if (petError) console.error('awarding pet XP failed', petError);
 
@@ -295,7 +326,8 @@ Deno.serve(async (req) => {
     tier,
     zone: zone ? { id: zone.id, name_en: zone.name_en, name_ar: zone.name_ar, is_special: zone.is_special } : null,
     animal,
-    pet: pet ? { ...pet, multiplier: xpMultiplier } : null,
+    pet: pet ? { ...pet, multiplier: 1 } : null,
+    quest,
     ai,
   });
 });

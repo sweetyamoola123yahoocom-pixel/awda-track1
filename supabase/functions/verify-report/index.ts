@@ -1,8 +1,9 @@
 // verify-report: one photo of litter the player can't clean right now.
 // If Gemini sees real outdoor litter, it becomes a public "reported" marker and the player
-// gets a small reward (a common animal).
+// gets a small reward (a common animal). It can also move the equipped pet's quest forward.
 import { rollAnimal, type Habitat } from '../_shared/animals.ts';
 import { askGeminiJson, GeminiError } from '../_shared/gemini.ts';
+import { progressQuest, REAL } from '../_shared/quest-engine.ts';
 import { admin, distanceMeters, downloadPhoto, getCaller, json, preflight, sha256Hex, uploadedAt } from '../_shared/server.ts';
 
 const MAX_AGE_MS = 30 * 60 * 1000;
@@ -166,5 +167,26 @@ Deno.serve(async (req) => {
   });
   if (animalError) console.error('saving animal failed', animalError);
 
-  return json({ status: 'passed', reason_en: reasonEn, reason_ar: reasonAr, report_id: spot.id, animal });
+  // Quest: a verified report counts for report steps (near water can be a bonus). Quest XP only.
+  const quest = await progressQuest(REAL, user.id, {
+    kind: 'report',
+    at: Date.now(),
+    litter: [],
+    scene: 'other',
+    nearWater: ai.near_water === true,
+    zone: null,
+    cleanedReportedByOther: false,
+    lat,
+    lng,
+    evening: false,
+    sunriseSunset: false,
+  });
+  let pet = null;
+  if (quest && quest.xp > 0) {
+    const { data, error } = await admin.rpc('award_pet_xp', { p_user: user.id, p_amount: quest.xp });
+    if (error) console.error('awarding pet XP failed', error);
+    pet = data ? { ...data, multiplier: 1 } : null;
+  }
+
+  return json({ status: 'passed', reason_en: reasonEn, reason_ar: reasonAr, report_id: spot.id, animal, pet, quest });
 });
