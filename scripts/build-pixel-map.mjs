@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { encodePng } from './lib/png.mjs';
-import { BUILDING_STYLES, makeTextures, PARK_SPRITES } from './pixel-map/textures.mjs';
+import { AVATAR_UV, avatarAtlas, BUILDING_STYLES, makeTextures, PARK_SPRITES } from './pixel-map/textures.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'src', 'screens', 'map', 'pixel-map-html.ts');
@@ -20,6 +20,8 @@ const read = (p) => readFileSync(join(ROOT, p), 'utf8');
 const textures = Object.fromEntries(
   Object.entries(makeTextures()).map(([name, tile]) => [name, `data:image/png;base64,${encodePng(tile.g).toString('base64')}`]),
 );
+
+const avatarTex = `data:image/png;base64,${encodePng(avatarAtlas().g).toString('base64')}`;
 
 const CSS = `
 html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #E6CC98; }
@@ -61,6 +63,8 @@ const html = `<!DOCTYPE html>
 <div id="map"></div>
 <script>${inline(read('node_modules/maplibre-gl/dist/maplibre-gl.js'))}</script>
 <script>window.DG_TEXTURES = ${JSON.stringify(textures)}; window.DG_BUILDINGS = ${JSON.stringify(BUILDING_STYLES)}; window.DG_SPRITES = ${JSON.stringify(PARK_SPRITES)};</script>
+<script>window.DG_AVATAR_TEX = ${JSON.stringify(avatarTex)}; window.DG_AVATAR_UV = ${JSON.stringify(AVATAR_UV)};</script>
+<script>${inline(read('scripts/pixel-map/avatar.js'))}</script>
 <script>${inline(read('scripts/pixel-map/runtime.js'))}</script>
 </body></html>`;
 

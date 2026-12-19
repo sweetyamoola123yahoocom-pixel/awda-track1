@@ -395,6 +395,69 @@ export const PARK_SPRITES = [
   { id: 'sp-flowers', weight: 6 },
 ];
 
+// ───────────────────────── 3D guardian (one 64×64 texture sheet) ─────────────────────────
+/** Where each part sits on the guardian's texture sheet: [x, y, w, h] in sheet pixels. */
+export const AVATAR_UV = {
+  kandoora: [0, 0, 16, 16],
+  ghutra: [16, 0, 16, 16],
+  agal: [32, 0, 8, 8],
+  skin: [40, 0, 8, 8],
+  sandal: [48, 0, 8, 8],
+  hair: [56, 0, 8, 8],
+  face: [0, 16, 16, 16],
+  sleeve: [16, 16, 8, 16],
+};
+
+/** The guardian's pixel texture sheet: white kandoora, white ghutra, black agal, friendly face. */
+export function avatarAtlas() {
+  const r = rng(21);
+  const t = new Tile(64, 64, '#000000');
+  const U = AVATAR_UV;
+  // Kandoora: soft white cotton with a few pixel folds.
+  t.rect(...U.kandoora, '#F2F0EA');
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if (r() < 0.1) t.set(x, y, '#E2DED5');
+  for (const x of [3, 8, 12]) for (let y = 2; y < 16; y++) if (y % 5 !== 0) t.set(x, y, '#DAD5CA');
+  // Ghutra: bright white with a faint woven dot pattern.
+  t.rect(...U.ghutra, '#FBFAF6');
+  for (let y = 0; y < 16; y += 3) for (let x = (y / 3) % 2; x < 16; x += 4) t.set(16 + x, y, '#E6E2D8');
+  // Agal: black cord with one highlight row.
+  t.rect(...U.agal, '#1F1F24');
+  t.rect(32, 2, 8, 1, '#3D3D45');
+  // Skin and sandals.
+  t.rect(...U.skin, '#C68A5E');
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) if (r() < 0.12) t.set(40 + x, y, '#B97D53');
+  t.rect(...U.sandal, '#7A4A26');
+  t.rect(48, 2, 8, 2, '#5A3416');
+  t.rect(...U.hair, '#2E2018');
+  // Face (front of the head): eyebrows, eyes with a shine, nose, smile and a short beard.
+  const [fx, fy] = U.face;
+  t.rect(fx, fy, 16, 16, '#C68A5E');
+  t.rect(fx + 3, fy + 4, 3, 1, '#3A271C');
+  t.rect(fx + 10, fy + 4, 3, 1, '#3A271C');
+  t.rect(fx + 4, fy + 6, 2, 3, '#24170F');
+  t.rect(fx + 10, fy + 6, 2, 3, '#24170F');
+  t.set(fx + 4, fy + 6, '#FFFFFF');
+  t.set(fx + 10, fy + 6, '#FFFFFF');
+  t.rect(fx + 2, fy + 9, 2, 1, '#D99A86'); // cheeks
+  t.rect(fx + 12, fy + 9, 2, 1, '#D99A86');
+  t.rect(fx + 7, fy + 8, 2, 1, '#B07448'); // nose
+  // Short neat beard along the jaw and chin, thin moustache, small smile.
+  t.rect(fx + 1, fy + 9, 1, 5, '#3A2A20');
+  t.rect(fx + 14, fy + 9, 1, 5, '#3A2A20');
+  t.rect(fx + 2, fy + 13, 12, 1, '#3A2A20');
+  t.rect(fx + 4, fy + 14, 8, 2, '#3A2A20');
+  t.rect(fx + 6, fy + 10, 4, 1, '#3A2A20');
+  t.rect(fx + 6, fy + 12, 4, 1, '#8E3B2E');
+  t.set(fx + 5, fy + 11, '#8E3B2E');
+  t.set(fx + 10, fy + 11, '#8E3B2E');
+  // Sleeve: white cuff over a skin hand at the bottom.
+  const [sx, sy] = U.sleeve;
+  t.rect(sx, sy, 8, 16, '#EFEDE6');
+  t.rect(sx, sy + 10, 8, 1, '#D8D3C8');
+  t.rect(sx, sy + 11, 8, 5, '#C68A5E');
+  return t;
+}
+
 export function makeTextures() {
   return {
     sand: sand(),

@@ -60,6 +60,8 @@ export const en = {
   // Zones
   cleanHere: 'Clean here',
   recenter: 'Re-center',
+  simulateWalk: 'Simulate walking',
+  stopSimulateWalk: 'Stop walking',
   useDemoLocation: 'Use a demo location (Liwa)',
   demoLocation: 'Demo location: Liwa',
   fullMap: 'Full map',
@@ -295,6 +297,8 @@ export const ar: Record<StringKey, string> = {
 
   cleanHere: 'نظّف هنا',
   recenter: 'إعادة التمركز',
+  simulateWalk: 'محاكاة المشي',
+  stopSimulateWalk: 'إيقاف المشي',
   useDemoLocation: 'استخدم موقعاً تجريبياً (ليوا)',
   demoLocation: 'موقع تجريبي: ليوا',
   fullMap: 'الخريطة كاملة',

@@ -13,6 +13,7 @@ import { SpotGlyph } from '@/components/art/spot-pin';
 import { GameButton } from '@/components/game-button';
 import { CompassIcon, GearIcon, PawIcon } from '@/components/icons';
 import { Screen } from '@/components/screen';
+import { ACTIVE_MAP_ENGINE } from '@/config/map-engine';
 import { useI18n } from '@/i18n';
 import { NAV_CAMERA, type Motion } from '@/lib/nav-camera';
 import { useTestMode } from '@/lib/settings';
@@ -41,6 +42,7 @@ export function MapScreen() {
   const [locFailed, setLocFailed] = useState(false);
   const [locAttempt, setLocAttempt] = useState(0);
   const [demo, setDemo] = useState(false);
+  const [simWalk, setSimWalk] = useState(false);
   const [zones, setZones] = useState<Zone[]>([]);
   const [reports, setReports] = useState<Report[]>([]);
   const [loadError, setLoadError] = useState(false);
@@ -291,6 +293,7 @@ export function MapScreen() {
         onSelectReport={selectReport}
         onPressMap={clearSelection}
         onHeading={setHeading}
+        simulateWalk={testMode && simWalk}
       />
 
       {/* Navigation to the chosen hotspot */}
@@ -353,6 +356,16 @@ export function MapScreen() {
       {/* Side: the Hotspots list */}
       {!selection && (
         <View style={[styles.side, { bottom: insets.bottom + 132 }]} pointerEvents="box-none">
+          {testMode && ACTIVE_MAP_ENGINE === 'pixel' && (
+            <View style={styles.simWalk}>
+              <GameButton
+                label={simWalk ? t('stopSimulateWalk') : t('simulateWalk')}
+                size="md"
+                tone={simWalk ? 'gold' : 'sand'}
+                onPress={() => setSimWalk((on) => !on)}
+              />
+            </View>
+          )}
           <RoundButton label={t('hotspots')} onPress={() => setShowList(true)} tone="gold" bounce>
             <HotspotGlyph />
           </RoundButton>
@@ -576,6 +589,7 @@ const styles = StyleSheet.create({
     ...shadow,
   },
   side: { position: 'absolute', end: space.lg, alignItems: 'center', gap: 2 },
+  simWalk: { marginBottom: space.md },
   sideGap: { height: space.sm },
   sideLabel: {
     backgroundColor: colors.goldGlow,

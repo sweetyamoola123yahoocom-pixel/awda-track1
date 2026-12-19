@@ -67,6 +67,7 @@ function PixelMap({
   onSelectReport,
   onPressMap,
   onHeading,
+  simulateWalk,
   onFatal,
 }: Props) {
   const { t, lang } = useI18n();
@@ -129,15 +130,20 @@ function PixelMap({
     });
   }, [zones, reports, selectedId, targetId, reduceMotion, lang, t, send, minute]);
 
-  // The camera follows the guardian; the app draws him (sharp sprite) where the camera centres.
+  // The page smooths the GPS fixes into walking and draws the 3D guardian; the camera follows him.
+  // Until the 3D guardian has really been drawn (or if he can't be), the app shows the 2D sprite.
+  const [guardian3d, setGuardian3d] = useState(false);
   const walking = isWalking(motion);
   const facing = useFacing(motion, bearing);
   useEffect(() => {
-    send({ type: 'follow', center: [me.longitude, me.latitude], padTop: top });
-  }, [me.latitude, me.longitude, top, send]);
+    send({ type: 'follow', center: [me.longitude, me.latitude], speed: motion.speed, padTop: top });
+  }, [me.latitude, me.longitude, motion.speed, top, send]);
+  useEffect(() => {
+    send({ type: 'simulate', on: !!simulateWalk });
+  }, [simulateWalk, send]);
 
   const onMessage = (e: WebViewMessageEvent) => {
-    let m: { type?: string; id?: string; message?: string };
+    let m: { type?: string; id?: string; message?: string; ok?: boolean };
     try {
       m = JSON.parse(e.nativeEvent.data);
     } catch {
@@ -171,6 +177,10 @@ function PixelMap({
         if (r) onSelectReport(r);
         break;
       }
+      case 'avatar':
+        setGuardian3d(m.ok === true);
+        if (__DEV__ && !m.ok) console.warn('3D guardian:', m.message);
+        break;
       case 'fatal':
         onFatal();
         break;
@@ -215,7 +225,7 @@ function PixelMap({
       />
 
       {/* The guardian stands still on screen while the map moves under him. */}
-      {mapHeight > 0 && (
+      {mapHeight > 0 && !guardian3d && (
         <View pointerEvents="none" style={[styles.player, { top: playerY - SPRITE * 1.5 }]}>
           <GuardianSprite size={SPRITE} walking={walking} dir={facing} />
         </View>

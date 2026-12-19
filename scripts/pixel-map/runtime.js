@@ -400,6 +400,7 @@
     });
     map.on('load', function () {
       post({ type: 'ready', pixelRatio: RATIO });
+      addGuardian();
       scatter();
       setInterval(scatter, 1500); // re-check now and then as new tiles arrive
     });
@@ -943,9 +944,49 @@
     post({ type: 'bearing', deg: cam.bearing });
   }
 
+  // ───────────────────────── the 3D guardian ─────────────────────────
+  // GPS fixes go through the mover (smooth walking, no drift); the camera follows where he is drawn.
+  // If the 3D layer can't draw, the app keeps showing its 2D sprite in the middle of the screen.
+  var mover = new window.DGAvatar.Mover();
+  var guardian3d = false;
+  var frameNo = 0;
+  var lastFrameT = 0;
+  function addGuardian() {
+    if (!window.DG_AVATAR_TEX || INIT.avatar3d === false) return;
+    try {
+      map.addLayer(
+        window.DGAvatar.layer({
+          mover: mover,
+          texture: window.DG_AVATAR_TEX,
+          uv: window.DG_AVATAR_UV,
+          heightPx: INIT.avatarPx || 64,
+          onResult: function (ok, why) {
+            guardian3d = ok;
+            post({ type: 'avatar', ok: ok, message: why });
+            if (!ok && map.getLayer('dg-guardian')) map.removeLayer('dg-guardian');
+          },
+        }),
+      );
+    } catch (e) {
+      post({ type: 'avatar', ok: false, message: String(e && e.message) });
+    }
+  }
+
   function cameraFrame() {
     requestAnimationFrame(cameraFrame);
+    var nowT = performance.now();
+    var dt = lastFrameT ? Math.min(0.1, (nowT - lastFrameT) / 1000) : 0;
+    lastFrameT = nowT;
+    var at = mover.step(dt);
+    if (at) {
+      goal.center = at;
+      playerAt = at;
+    }
     if (!map || !goal.center) return;
+    // He keeps animating while the camera is still: redraw ~30 times a second while walking,
+    // ~12 while standing (enough for breathing, and kind to phone batteries).
+    frameNo++;
+    if (guardian3d && frameNo % (mover.walk > 0.02 ? 2 : 5) === 0) map.triggerRepaint();
     if (!cam.center) cam.center = goal.center.slice();
     var k = 0.12; // follow smoothing per frame
     var moved = false;
@@ -1064,9 +1105,10 @@
       return;
     }
     if (m.type === 'follow') {
-      goal.center = m.center;
-      playerAt = m.center;
+      mover.fix(m.center, m.speed);
       cam.padTop = m.padTop || 0;
+    } else if (m.type === 'simulate') {
+      mover.simulate(!!m.on);
     } else if (m.type === 'turn') {
       if (!m.duration) {
         tween = null;
@@ -1084,6 +1126,9 @@
   }
   window.DG = {
     receive: receive,
+    getMover: function () {
+      return mover;
+    },
     getMap: function () {
       return map;
     },
