@@ -2,11 +2,14 @@
 // Clean anywhere outdoors = normal odds; inside your zone = better; inside a special Al Dhafra zone = best.
 // XP: pets grow ONLY through their quest line. A cleanup gives the equipped pet XP only when it
 // completes a quest step (see QUEST_XP in _shared/quest-lines.ts).
-// Order: cheap checks first (time, reused photos), then Gemini.
+// Order: cheap checks first (time, same-spot limit, reused photos), then Gemini.
+// Anti-cheat numbers live in _shared/anti-cheat.ts.
 import { rollAnimal, type Habitat, type Tier } from '../_shared/animals.ts';
+import { ANTI_CHEAT } from '../_shared/anti-cheat.ts';
 import { dayWindows } from '../_shared/daylight.ts';
 import { askGeminiJson, GeminiError } from '../_shared/gemini.ts';
 import { awardPetXp, petStage, progressQuest, REAL, rescueDuplicate } from '../_shared/quest-engine.ts';
+import { photoPrint, samePhoto, type PhotoPrint } from '../_shared/photo-hash.ts';
 import { PIN_HOTSPOT_M, QUEST_LITTER, QUEST_SCENES } from '../_shared/quest-lines.ts';
 import {
   admin,
@@ -28,6 +31,15 @@ const ABU_DHABI = { lat: 24.4539, lng: 54.3773 }; // sun times when the phone se
 const UAE_OFFSET_MS = 4 * 60 * 60 * 1000; // UAE time is UTC+4 all year
 
 /** Midnight today in UAE time, as an ISO timestamp. */
+function arabicDigits(n: number): string {
+  return String(n).replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[Number(d)]);
+}
+
+/** Fingerprint columns for photo_hashes (null when the photo couldn't be fingerprinted). */
+function printColumns(p: PhotoPrint | null) {
+  return { phash: p?.full.phash ?? null, dhash: p?.full.dhash ?? null, cphash: p?.center.phash ?? null, cdhash: p?.center.dhash ?? null };
+}
+
 function startOfUaeDay(): string {
   const day = 24 * 60 * 60 * 1000;
   return new Date(Math.floor((Date.now() + UAE_OFFSET_MS) / day) * day - UAE_OFFSET_MS).toISOString();
@@ -187,6 +199,8 @@ Deno.serve(async (req) => {
         before_taken_at: Number.isFinite(beforeAt) ? new Date(beforeAt).toISOString() : null,
         after_taken_at: Number.isFinite(afterAt) ? new Date(afterAt).toISOString() : null,
         test_mode: testMode,
+        lat: hasLocation ? lat : null,
+        lng: hasLocation ? lng : null,
         ai_result: ai,
         status,
         reason_en: reasonEn,
@@ -214,18 +228,55 @@ Deno.serve(async (req) => {
     return fail('time_window', 'These photos are too old. Start a fresh cleanup.', 'هذه الصور قديمة. ابدأ تنظيفاً جديداً.');
   }
 
-  // 2. Reused photos
-  const [beforeBytes, afterBytes] = await Promise.all([downloadPhoto(beforePath), downloadPhoto(afterPath)]);
-  const [hBefore, hAfter] = await Promise.all([sha256Hex(beforeBytes), sha256Hex(afterBytes)]);
-  if (hBefore === hAfter) {
-    return fail('same_photo', 'BEFORE and AFTER are the same photo. Take a new AFTER photo.', 'صورتا "قبل" و"بعد" متطابقتان. التقط صورة "بعد" جديدة.');
-  }
-  const { data: seen } = await admin.from('photo_hashes').select('hash').in('hash', [hBefore, hAfter]);
-  if (seen && seen.length > 0) {
-    return fail('reused_photo', 'This photo was already used. Take new photos.', 'هذه الصورة استُخدمت من قبل. التقط صوراً جديدة.');
+  // 2. Same spot: at most N approved cleanups within R metres in the last H hours (refused before
+  // Gemini). Only approved cleanups count. Test mode skips it unless the config says otherwise.
+  if (hasLocation && (!testMode || ANTI_CHEAT.spotLimitInTestMode)) {
+    const since = new Date(Date.now() - ANTI_CHEAT.spotWindowHours * 3_600_000).toISOString();
+    const { data: recent } = await admin
+      .from('cleanups')
+      .select('lat, lng')
+      .eq('user_id', user.id)
+      .eq('status', 'passed')
+      .gte('created_at', since)
+      .not('lat', 'is', null);
+    const here = (recent ?? []).filter((c) => distanceMeters(lat, lng, c.lat, c.lng) <= ANTI_CHEAT.spotRadiusM).length;
+    if (here >= ANTI_CHEAT.spotMaxApproved) {
+      const n = ANTI_CHEAT.spotMaxApproved;
+      return fail(
+        'spot_limit',
+        `You've cleaned this spot ${n} times today. Find a new spot or a hotspot!`,
+        `لقد نظّفت هذا المكان ${arabicDigits(n)} مرات اليوم. ابحث عن مكان جديد أو بقعة ساخنة!`,
+      );
+    }
   }
 
-  // 3. Ask Gemini
+  // 3. Reused photos — exact copies (SHA-256) and near-identical copies (perceptual fingerprints:
+  // resized, re-saved, cropped, screenshotted). Compared with every photo any player ever sent.
+  // Always on, test mode included.
+  const usedEn = 'This photo was already used.';
+  const usedAr = 'هذه الصورة استُخدمت من قبل.';
+  const [beforeBytes, afterBytes] = await Promise.all([downloadPhoto(beforePath), downloadPhoto(afterPath)]);
+  const [hBefore, hAfter] = await Promise.all([sha256Hex(beforeBytes), sha256Hex(afterBytes)]);
+  if (hBefore === hAfter) return fail('same_photo', usedEn, usedAr);
+  const { data: seen } = await admin.from('photo_hashes').select('hash').in('hash', [hBefore, hAfter]);
+  if (seen && seen.length > 0) return fail('reused_photo', usedEn, usedAr);
+  const pBefore = photoPrint(beforeBytes);
+  const pAfter = photoPrint(afterBytes);
+  if (pBefore && pAfter && samePhoto(pBefore, pAfter, ANTI_CHEAT.pairMatchBits)) return fail('same_photo', usedEn, usedAr);
+  for (const p of [pBefore, pAfter]) {
+    if (!p) continue; // not a photo we can fingerprint: the exact check above still applied
+    const { data: match, error } = await admin.rpc('similar_photo', {
+      p_phash: p.full.phash,
+      p_dhash: p.full.dhash,
+      p_cphash: p.center.phash,
+      p_cdhash: p.center.dhash,
+      p_max: ANTI_CHEAT.photoMatchBits,
+    });
+    if (error) console.error('similar_photo failed', error.message); // never block a cleanup on this
+    else if (match) return fail('reused_photo', usedEn, usedAr);
+  }
+
+  // 4. Ask Gemini
   let ai: AiResult;
   try {
     ai = await askGeminiJson<AiResult>(PROMPT, [beforeBytes, afterBytes], SCHEMA);
@@ -238,8 +289,8 @@ Deno.serve(async (req) => {
   // Photos have now been judged: never accept them again.
   await admin.from('photo_hashes').upsert(
     [
-      { hash: hBefore, user_id: user.id, photo_path: beforePath },
-      { hash: hAfter, user_id: user.id, photo_path: afterPath },
+      { hash: hBefore, user_id: user.id, photo_path: beforePath, ...printColumns(pBefore) },
+      { hash: hAfter, user_id: user.id, photo_path: afterPath, ...printColumns(pAfter) },
     ],
     { onConflict: 'hash', ignoreDuplicates: true },
   );
@@ -255,7 +306,7 @@ Deno.serve(async (req) => {
     return fail('indoors', 'Cleanups must be outdoors.', 'يجب أن يكون التنظيف في الهواء الطلق.', ai);
   }
 
-  // 4. Passed: record, clear nearby reported litter, rescue an animal.
+  // 5. Passed: record, clear nearby reported litter, rescue an animal.
   const cleanupId = await record('passed', reasonEn, reasonAr, ai);
 
   let cleanedReportedByOther = false;
