@@ -22,12 +22,13 @@ export function getTestMode() {
   return testMode;
 }
 
+export function subscribeTestMode(l: () => void): () => void {
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+  };
+}
+
 export function useTestMode(): boolean {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    () => testMode,
-  );
+  return useSyncExternalStore(subscribeTestMode, () => testMode);
 }

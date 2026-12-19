@@ -8,6 +8,7 @@ import { BackIcon } from '@/components/icons';
 import { LanguageToggle } from '@/components/language-toggle';
 import { Screen } from '@/components/screen';
 import { useI18n } from '@/i18n';
+import { setDemoWanted, useDemoWanted, useServerAllowsTestMode } from '@/lib/demo';
 import { setTestMode, useTestMode } from '@/lib/settings';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/providers/auth';
@@ -18,6 +19,8 @@ export function Settings() {
   const { session } = useAuth();
   const insets = useSafeAreaInsets();
   const testMode = useTestMode();
+  const serverTestMode = useServerAllowsTestMode();
+  const demoWanted = useDemoWanted();
 
   return (
     <Screen>
@@ -64,6 +67,30 @@ export function Settings() {
             {t('testModeBody')}
           </AppText>
         </View>
+
+        {/* ⚠️ TEST MODE — Demo mode exists only when test mode is on here AND on the server. */}
+        {testMode && serverTestMode && (
+          <View style={[styles.section, styles.testCard, demoWanted && styles.testCardOn]}>
+            <View style={styles.row}>
+              <View style={styles.flex}>
+                <AppText variant="heading" color={colors.goldDeep}>
+                  {t('demoModeTitle')}
+                </AppText>
+              </View>
+              <Switch
+                accessibilityLabel={t('demoModeTitle')}
+                value={demoWanted}
+                onValueChange={setDemoWanted}
+                trackColor={{ false: colors.sandDeep, true: colors.gold }}
+                thumbColor={colors.paper}
+                ios_backgroundColor={colors.sandDeep}
+              />
+            </View>
+            <AppText variant="small" color={colors.ink}>
+              {t('demoModeBody')}
+            </AppText>
+          </View>
+        )}
 
         <View style={styles.section}>
           <AppText variant="heading" color={colors.teal}>

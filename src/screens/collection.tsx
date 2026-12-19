@@ -1,6 +1,6 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -13,6 +13,7 @@ import { Screen } from '@/components/screen';
 import { useI18n } from '@/i18n';
 import type { StringKey } from '@/i18n/strings';
 import { ANIMALS, animalById, type Animal, type SpeciesId } from '@/lib/animals';
+import { demoAddXp, demoReset, demoUnlockAll, equipDemoPet, loadDemoPets, useDemoMode } from '@/lib/demo';
 import {
   addTestXp,
   equipPet,
@@ -41,7 +42,17 @@ const SORTED = [...ANIMALS].sort(
   (a, b) => a.habitat.localeCompare(b.habitat) || ORDER.indexOf(a.rarity) - ORDER.indexOf(b.rarity),
 );
 
-async function loadStats(): Promise<Stats> {
+async function loadStats(demo: boolean): Promise<Stats> {
+  // âš ï¸ DEMO MODE â€” show only the separate demo collection; real data is not loaded or changed.
+  if (demo) {
+    const pets = await loadDemoPets();
+    return {
+      counts: Object.fromEntries(pets.map((p) => [p.species, 1])),
+      rescued: pets.length,
+      cleanups: 0,
+      pets: Object.fromEntries(pets.map((p) => [p.species, p])),
+    };
+  }
   const [animals, cleanups, pets] = await Promise.all([
     supabase.from('rescued_animals').select('species'),
     supabase.from('cleanups').select('id', { count: 'exact', head: true }).eq('status', 'passed'),
@@ -62,15 +73,16 @@ async function loadStats(): Promise<Stats> {
 export function CollectionScreen() {
   const { t, isRTL } = useI18n();
   const insets = useSafeAreaInsets();
-  const [stats, setStats] = useState<Stats | null>(null);
+  const [loaded, setStats] = useState<(Stats & { demo: boolean }) | null>(null);
   const [failed, setFailed] = useState(false);
   const [grew, setGrew] = useState<PetXp | null>(null);
   const [busy, setBusy] = useState(false);
   const [hop, setHop] = useState(0);
-  // ⚠️ TEST MODE — the +50 XP button exists only when test mode is on here AND on the server.
+  // âš ï¸ TEST MODE â€” the +50 XP button exists only when test mode is on here AND on the server.
   const testModeOn = useTestMode();
   const [serverTestMode, setServerTestMode] = useState(false);
-  const testAllowed = testModeOn && serverTestMode;
+  const demo = useDemoMode();
+  const testAllowed = testModeOn && serverTestMode && !demo;
   useEffect(() => {
     if (!testModeOn) return;
     let live = true;
@@ -80,14 +92,27 @@ export function CollectionScreen() {
     };
   }, [testModeOn]);
 
+  // Each loaded collection remembers whether it is the demo one, so real and demo never mix on screen.
+  const refresh = useCallback(async () => {
+    const next = await loadStats(demo);
+    setStats({ ...next, demo });
+  }, [demo]);
   const load = useCallback(() => {
+    let live = true;
     setFailed(false);
-    loadStats()
-      .then(setStats)
-      .catch(() => setFailed(true));
-  }, []);
+    loadStats(demo)
+      .then((next) => live && setStats({ ...next, demo }))
+      .catch(() => live && setFailed(true));
+    return () => {
+      live = false;
+    };
+  }, [demo]);
   useFocusEffect(load);
+  const retry = useCallback(() => {
+    load();
+  }, [load]);
 
+  const stats = loaded && loaded.demo === demo ? loaded : null;
   const found = stats ? ANIMALS.filter((a) => (stats.counts[a.id] ?? 0) > 0).length : 0;
   const equippedPet = stats ? Object.values(stats.pets).find((p) => p.equipped) ?? null : null;
 
@@ -95,8 +120,9 @@ export function CollectionScreen() {
     if (busy) return;
     setBusy(true);
     try {
-      await equipPet(species);
-      setStats(await loadStats());
+      if (demo) await equipDemoPet(species);
+      else await equipPet(species);
+      await refresh();
     } catch {
       // keep the old state; the next visit reloads
     } finally {
@@ -110,8 +136,41 @@ export function CollectionScreen() {
     const result = await addTestXp();
     if (result) setHop((h) => h + 1);
     if (result?.grew) setGrew(result);
-    await loadStats().then(setStats).catch(() => {});
+    await refresh().catch(() => {});
     setBusy(false);
+  }
+
+  // âš ï¸ DEMO MODE tools â€” every action runs on the server, on the demo collection only.
+  async function runDemo(action: () => Promise<unknown>) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await action();
+    } catch {
+      // keep the old state; the reload below shows what the server has
+    }
+    await refresh().catch(() => {});
+    setBusy(false);
+  }
+
+  function onDemoXp() {
+    runDemo(async () => {
+      const result = await demoAddXp();
+      if (result) setHop((h) => h + 1);
+      if (result?.grew) setGrew(result);
+    });
+  }
+
+  function onDemoReset() {
+    const go = () => runDemo(demoReset);
+    if (Platform.OS === 'web') {
+      if (globalThis.confirm?.(`${t('demoResetConfirmTitle')}\n${t('demoResetConfirmBody')}`)) go();
+      return;
+    }
+    Alert.alert(t('demoResetConfirmTitle'), t('demoResetConfirmBody'), [
+      { text: t('cancel'), style: 'cancel' },
+      { text: t('demoReset'), style: 'destructive', onPress: go },
+    ]);
   }
 
   return (
@@ -136,7 +195,7 @@ export function CollectionScreen() {
           <AppText align="center" color={colors.danger}>
             {t('loadFailed')}
           </AppText>
-          <GameButton label={t('tryAgain')} size="md" onPress={load} />
+          <GameButton label={t('tryAgain')} size="md" onPress={retry} />
         </View>
       )}
 
@@ -155,6 +214,32 @@ export function CollectionScreen() {
               <Stat value={stats.cleanups} label={t('cleanupsTotal')} />
             </View>
           </View>
+
+          {demo && (
+            <View style={styles.demoCard}>
+              <AppText variant="heading" color={colors.danger}>
+                {t('demoToolsTitle')}
+              </AppText>
+              <AppText variant="small" color={colors.ink}>
+                {t('demoToolsBody')}
+              </AppText>
+              <GameButton
+                label={t('demoUnlockAll')}
+                tone="teal"
+                size="md"
+                disabled={busy}
+                onPress={() => runDemo(demoUnlockAll)}
+              />
+              <GameButton
+                label={t('demoAddXp')}
+                tone="gold"
+                size="md"
+                disabled={busy || !equippedPet}
+                onPress={onDemoXp}
+              />
+              <GameButton label={t('demoReset')} tone="sand" size="md" disabled={busy} onPress={onDemoReset} />
+            </View>
+          )}
 
           {equippedPet && (
             <EquippedCard pet={equippedPet} hop={hop} showTestButton={testAllowed} busy={busy} onTestXp={onTestXp} />
@@ -239,7 +324,7 @@ function EquippedCard({
             {animal ? (lang === 'ar' ? animal.name_ar : animal.name_en) : pet.species}
           </AppText>
           <AppText variant="small" color={colors.inkSoft}>
-            {t('petLevel', { level: pet.level })} · {t(STAGE_LABEL[stage])}
+            {t('petLevel', { level: pet.level })} Â· {t(STAGE_LABEL[stage])}
           </AppText>
           <XpBar pet={pet} height={12} />
           <AppText variant="small" color={colors.inkSoft}>
@@ -286,7 +371,7 @@ function AnimalCard({
         {owned && (
           <View style={[styles.count, { backgroundColor: tint }]}>
             <AppText variant="label" color={colors.paper}>
-              ×{count}
+              Ã—{count}
             </AppText>
           </View>
         )}
@@ -306,7 +391,7 @@ function AnimalCard({
       {owned && pet && (
         <View style={styles.petInfo}>
           <AppText variant="small" color={colors.teal} align="center">
-            {t('petLevel', { level })} · {t(STAGE_LABEL[stage])}
+            {t('petLevel', { level })} Â· {t(STAGE_LABEL[stage])}
           </AppText>
           <XpBar pet={pet} />
           {pet.equipped ? (
@@ -414,5 +499,14 @@ const styles = StyleSheet.create({
     gap: space.sm,
   },
   equippedRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  demoCard: {
+    backgroundColor: colors.sandLight,
+    borderRadius: radius.xl,
+    borderWidth: 3,
+    borderStyle: 'dashed',
+    borderColor: colors.danger,
+    padding: space.md,
+    gap: space.sm,
+  },
   equippedArt: { backgroundColor: colors.paper, borderRadius: radius.lg, padding: space.xs },
 });

@@ -4,6 +4,7 @@
 import type { StringKey } from '@/i18n/strings';
 
 import type { SpeciesId } from './animals';
+import { setServerAllowsTestMode } from './demo';
 import { PET_FRAMES, type PetStage } from './pet-sprites';
 import { supabase } from './supabase';
 
@@ -59,7 +60,9 @@ export async function equipPet(species: SpeciesId): Promise<void> {
 /** Asks the server whether test tools may be shown (ALLOW_TEST_MODE). */
 export async function serverAllowsTestMode(): Promise<boolean> {
   const { data, error } = await supabase.functions.invoke('test-pet-xp', { body: { check: true } });
-  return !error && data?.allowed === true;
+  const allowed = !error && data?.allowed === true;
+  setServerAllowsTestMode(allowed); // Demo mode needs this too
+  return allowed;
 }
 
 /** Test mode only: +50 XP for the equipped pet. */

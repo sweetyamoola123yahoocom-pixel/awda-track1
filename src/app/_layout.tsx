@@ -12,6 +12,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { View } from 'react-native';
 
+import { DemoBadge } from '@/components/demo-badge';
 import { I18nProvider, useI18n } from '@/i18n';
 import { AuthProvider, useAuth } from '@/providers/auth';
 import { colors } from '@/theme';
@@ -50,23 +51,27 @@ function RootNavigator() {
   if (!ready) return <View style={{ flex: 1, backgroundColor: colors.sand }} />;
 
   return (
-    <Stack
-      screenOptions={{
-        headerShown: false,
-        contentStyle: { backgroundColor: colors.sand },
-        animation: isRTL ? 'slide_from_left' : 'slide_from_right',
-      }}>
-      <Stack.Protected guard={!!session}>
-        <Stack.Screen name="index" />
-        <Stack.Screen name="settings" />
-        <Stack.Screen name="collection" />
-        <Stack.Screen name="feedback" />
-        <Stack.Screen name="report" options={{ animation: 'slide_from_bottom', gestureEnabled: false }} />
-        <Stack.Screen name="clean" options={{ animation: 'slide_from_bottom', gestureEnabled: false }} />
-      </Stack.Protected>
-      <Stack.Protected guard={!session}>
-        <Stack.Screen name="sign-in" options={{ animation: 'fade' }} />
-      </Stack.Protected>
-    </Stack>
+    <>
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: colors.sand },
+          animation: isRTL ? 'slide_from_left' : 'slide_from_right',
+        }}>
+        <Stack.Protected guard={!!session}>
+          <Stack.Screen name="index" />
+          <Stack.Screen name="settings" />
+          <Stack.Screen name="collection" />
+          <Stack.Screen name="feedback" />
+          <Stack.Screen name="report" options={{ animation: 'slide_from_bottom', gestureEnabled: false }} />
+          <Stack.Screen name="clean" options={{ animation: 'slide_from_bottom', gestureEnabled: false }} />
+        </Stack.Protected>
+        <Stack.Protected guard={!session}>
+          <Stack.Screen name="sign-in" options={{ animation: 'fade' }} />
+        </Stack.Protected>
+      </Stack>
+      {/* ⚠️ TEST MODE — remove before finals. */}
+      {session && <DemoBadge userId={session.user.id} />}
+    </>
   );
 }
