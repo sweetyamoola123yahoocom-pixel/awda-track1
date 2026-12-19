@@ -9,7 +9,7 @@
 > **Try it in 3 steps**
 > 1. Install the APK (allow "install unknown apps" when Android asks).
 > 2. Log in with the demo account.
-> 3. Turn on **Test mode** in Settings (⚙), then do a cleanup with **Clean here** (BEFORE photo → pick up the litter → AFTER photo), and open **Collection** and **Hotspots**.
+> 3. Turn on **TEST MODE** in **Settings** (⚙), then do a cleanup with **Clean here** (BEFORE photo → pick up the litter → AFTER photo), and open **Collection** and **Hotspots**.
 
 ## How it works
 
