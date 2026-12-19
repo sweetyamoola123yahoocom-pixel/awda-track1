@@ -12,7 +12,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { View } from 'react-native';
 
-import { DemoBadge } from '@/components/demo-badge';
+import { DemoFrame } from '@/components/demo-badge';
 import { I18nProvider, useI18n } from '@/i18n';
 import { AuthProvider, useAuth } from '@/providers/auth';
 import { colors } from '@/theme';
@@ -51,7 +51,8 @@ function RootNavigator() {
   if (!ready) return <View style={{ flex: 1, backgroundColor: colors.sand }} />;
 
   return (
-    <>
+    // ⚠️ TEST MODE — DemoFrame adds the DEMO band in Demo mode; remove before finals.
+    <DemoFrame userId={session?.user.id ?? null}>
       <Stack
         screenOptions={{
           headerShown: false,
@@ -70,8 +71,6 @@ function RootNavigator() {
           <Stack.Screen name="sign-in" options={{ animation: 'fade' }} />
         </Stack.Protected>
       </Stack>
-      {/* ⚠️ TEST MODE — remove before finals. */}
-      {session && <DemoBadge userId={session.user.id} />}
-    </>
+    </DemoFrame>
   );
 }

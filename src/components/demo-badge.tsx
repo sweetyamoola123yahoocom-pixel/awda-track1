@@ -1,8 +1,9 @@
-// ⚠️ TEST MODE ONLY — small "DEMO" badge shown on every screen while Demo mode is on.
+// ⚠️ TEST MODE ONLY — while Demo mode is on, a thin red "DEMO" band sits at the very top of the app.
+// It takes its own space (screens are moved down below it), so it never covers titles or buttons.
 // It also asks the server whether test mode is allowed, so Demo mode can switch itself on/off.
-import { useEffect } from 'react';
+import { useEffect, useMemo, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useI18n } from '@/i18n';
 import { setServerAllowsTestMode, useDemoMode } from '@/lib/demo';
@@ -12,40 +13,47 @@ import { colors, radius } from '@/theme';
 
 import { AppText } from './app-text';
 
-export function DemoBadge({ userId }: { userId: string }) {
+export function DemoFrame({ userId, children }: { userId: string | null; children: ReactNode }) {
   const { t } = useI18n();
   const insets = useSafeAreaInsets();
   const testMode = useTestMode();
-  const demo = useDemoMode();
+  const demo = useDemoMode() && userId != null;
 
   useEffect(() => {
-    if (!testMode) {
+    if (!testMode || !userId) {
       setServerAllowsTestMode(false);
       return;
     }
     serverAllowsTestMode().catch(() => setServerAllowsTestMode(false));
   }, [testMode, userId]);
 
-  if (!demo) return null;
+  // Below the band the top safe area is already used up, so screens get top inset 0.
+  const inner = useMemo(() => (demo ? { ...insets, top: 0 } : insets), [demo, insets]);
+
+  // The tree keeps the same shape when the band appears, so screens are never reloaded.
   return (
-    <View pointerEvents="none" style={[styles.wrap, { top: insets.top + 2 }]}>
-      <View style={styles.badge} accessibilityRole="text" accessibilityLabel={t('demoBadge')}>
-        <AppText variant="label" color={colors.paper}>
-          {t('demoBadge')}
-        </AppText>
-      </View>
+    <View style={styles.flex}>
+      {demo && (
+        <View
+          style={[styles.band, { paddingTop: insets.top }]}
+          accessibilityRole="text"
+          accessibilityLabel={t('demoBadge')}>
+          <View style={styles.pill}>
+            <AppText variant="label" color={colors.danger} align="center">
+              {t('demoBadge')}
+            </AppText>
+          </View>
+        </View>
+      )}
+      <SafeAreaInsetsContext.Provider value={inner}>
+        <View style={styles.flex}>{children}</View>
+      </SafeAreaInsetsContext.Provider>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center', zIndex: 1000, elevation: 1000 },
-  badge: {
-    backgroundColor: colors.danger,
-    borderRadius: radius.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 0,
-    borderWidth: 2,
-    borderColor: colors.paper,
-  },
+  flex: { flex: 1 },
+  band: { backgroundColor: colors.danger, alignItems: 'center', paddingBottom: 3 },
+  pill: { backgroundColor: colors.paper, borderRadius: radius.pill, paddingHorizontal: 10 },
 });
