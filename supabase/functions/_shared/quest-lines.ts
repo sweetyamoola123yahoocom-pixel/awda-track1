@@ -326,6 +326,45 @@ export const QUEST_LINES: Record<string, QuestLine> = {
       {
         kind: 'places',
         apart_m: 300,
+        count: 1,
+        text: { en: 'Clean in 1 place', ar: 'نظّف في مكان واحد' },
+        bonus: {
+          when: 'hotspot',
+          effect: 'double',
+          text: {
+            en: 'In a hotspot (or within 500 m of a reported litter pin): double XP',
+            ar: 'في نقطة ساخنة (أو على بُعد ٥٠٠ م من دبوس نفايات مُبلّغ عنها): نقاط خبرة مضاعفة',
+          },
+        },
+        fact: {
+          en: 'Sand gazelles are built for desert life and get much of the water they need from the plants they eat.',
+          ar: 'غزال الريم مهيّأ لحياة الصحراء، ويحصل على كثير من الماء الذي يحتاجه من النباتات التي يأكلها.',
+        },
+      },
+      {
+        kind: 'places',
+        apart_m: 300,
+        count: 2,
+        text: {
+          en: 'Clean in 2 different places at least 300 m apart',
+          ar: 'نظّف في مكانين مختلفين يبعد كل منهما ٣٠٠ م على الأقل عن الآخر',
+        },
+        bonus: {
+          when: 'hotspot',
+          effect: 'double',
+          text: {
+            en: 'In a hotspot (or within 500 m of a reported litter pin): counts double',
+            ar: 'في نقطة ساخنة (أو على بُعد ٥٠٠ م من دبوس نفايات مُبلّغ عنها): تُحسب مرتين',
+          },
+        },
+        fact: {
+          en: 'Sand gazelles have pale, sandy coats that help them blend into the desert.',
+          ar: 'لغزال الريم فراء فاتح بلون الرمل يساعده على الاختفاء في الصحراء.',
+        },
+      },
+      {
+        kind: 'places',
+        apart_m: 300,
         count: 3,
         text: {
           en: 'Clean in 3 different places at least 300 m apart',
