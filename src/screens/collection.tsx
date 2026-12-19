@@ -43,7 +43,7 @@ const SORTED = [...ANIMALS].sort(
 );
 
 async function loadStats(demo: boolean): Promise<Stats> {
-  // âš ï¸ DEMO MODE â€” show only the separate demo collection; real data is not loaded or changed.
+  // ⚠️ DEMO MODE — show only the separate demo collection; real data is not loaded or changed.
   if (demo) {
     const pets = await loadDemoPets();
     return {
@@ -78,7 +78,7 @@ export function CollectionScreen() {
   const [grew, setGrew] = useState<PetXp | null>(null);
   const [busy, setBusy] = useState(false);
   const [hop, setHop] = useState(0);
-  // âš ï¸ TEST MODE â€” the +50 XP button exists only when test mode is on here AND on the server.
+  // ⚠️ TEST MODE — the +50 XP button exists only when test mode is on here AND on the server.
   const testModeOn = useTestMode();
   const [serverTestMode, setServerTestMode] = useState(false);
   const demo = useDemoMode();
@@ -140,7 +140,7 @@ export function CollectionScreen() {
     setBusy(false);
   }
 
-  // âš ï¸ DEMO MODE tools â€” every action runs on the server, on the demo collection only.
+  // ⚠️ DEMO MODE tools — every action runs on the server, on the demo collection only.
   async function runDemo(action: () => Promise<unknown>) {
     if (busy) return;
     setBusy(true);
@@ -324,7 +324,7 @@ function EquippedCard({
             {animal ? (lang === 'ar' ? animal.name_ar : animal.name_en) : pet.species}
           </AppText>
           <AppText variant="small" color={colors.inkSoft}>
-            {t('petLevel', { level: pet.level })} Â· {t(STAGE_LABEL[stage])}
+            {t('petLevel', { level: pet.level })} · {t(STAGE_LABEL[stage])}
           </AppText>
           <XpBar pet={pet} height={12} />
           <AppText variant="small" color={colors.inkSoft}>
@@ -371,7 +371,7 @@ function AnimalCard({
         {owned && (
           <View style={[styles.count, { backgroundColor: tint }]}>
             <AppText variant="label" color={colors.paper}>
-              Ã—{count}
+              ×{count}
             </AppText>
           </View>
         )}
@@ -391,7 +391,7 @@ function AnimalCard({
       {owned && pet && (
         <View style={styles.petInfo}>
           <AppText variant="small" color={colors.teal} align="center">
-            {t('petLevel', { level })} Â· {t(STAGE_LABEL[stage])}
+            {t('petLevel', { level })} · {t(STAGE_LABEL[stage])}
           </AppText>
           <XpBar pet={pet} />
           {pet.equipped ? (

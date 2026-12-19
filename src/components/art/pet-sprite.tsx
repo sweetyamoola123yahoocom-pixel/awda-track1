@@ -36,7 +36,8 @@ const STEP_MS = 280;
  * silhouette = one dark tone, still, for animals not rescued yet.
  */
 export function PetSprite({ species, stage, size = 120, silhouette, animate = true, hop = 0 }: Props) {
-  const frames = petFrames(species, silhouette ? 'adult' : stage);
+  const shownStage = silhouette ? 'adult' : stage;
+  const frames = petFrames(species, shownStage);
   const playing = animate && !silhouette;
 
   // Each pet starts at a random point of the loop so a screen full of pets isn't in sync.
@@ -81,8 +82,10 @@ export function PetSprite({ species, stage, size = 120, silhouette, animate = tr
 
   return (
     <Animated.View style={[{ width: size, height: size }, hopStyle]}>
+      {/* Keyed by animal + stage: when a pet grows, all 4 frame images are made fresh, so no frame
+          can keep showing an older stage's picture (iPhone kept stale images in reused frames). */}
       {frames.map((source, i) => (
-        <Frame key={i} index={i} source={source} clock={clock} playing={playing} />
+        <Frame key={`${species}-${shownStage}-${i}`} index={i} source={source} clock={clock} playing={playing} />
       ))}
     </Animated.View>
   );
