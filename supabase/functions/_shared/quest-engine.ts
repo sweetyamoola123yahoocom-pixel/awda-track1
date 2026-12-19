@@ -36,9 +36,13 @@ export type QuestOutcome = {
   step_done: boolean;
   line_done: boolean;
   bonus: boolean;
-  xp: number; // quest XP from this action (0 if the step isn't finished yet)
+  xp: number; // quest XP from this action (0 if the step isn't finished yet, or the pet is max level)
   title: QuestText | null; // earned when the line is complete
+  max_level: boolean; // the pet is fully grown: no XP, the line still gives the title
 };
+
+/** Pets stop at this level (same as public.pet_level in the database): they get no more XP. */
+export const MAX_PET_LEVEL = 10;
 
 const WEEK_MS = 7 * 86_400_000;
 
@@ -146,6 +150,7 @@ export function applyEvent(species: string, state: QuestState, ev: QuestEvent | 
     bonus,
     xp,
     title: lineDone ? line.title : null,
+    max_level: false,
   };
   return { next, outcome };
 }
@@ -157,7 +162,12 @@ export const DEMO: Tables = { pets: 'demo_pets', quests: 'demo_pet_quests' };
 /** Moves the player's equipped pet's quest forward and saves it. Never throws. */
 export async function progressQuest(t: Tables, userId: string, ev: QuestEvent | 'force'): Promise<QuestOutcome | null> {
   try {
-    const { data: pet } = await admin.from(t.pets).select('species').eq('user_id', userId).eq('equipped', true).maybeSingle();
+    const { data: pet } = await admin
+      .from(t.pets)
+      .select('species, level')
+      .eq('user_id', userId)
+      .eq('equipped', true)
+      .maybeSingle();
     if (!pet) return null;
     const species = pet.species as string;
     const { data: row } = await admin
@@ -176,7 +186,10 @@ export async function progressQuest(t: Tables, userId: string, ev: QuestEvent | 
       : emptyState();
     const result = applyEvent(species, state, ev);
     if (!result) return null;
-    const { next, outcome } = result;
+    const { next } = result;
+    // A fully grown pet's quest still moves (and still gives the title), but gives no XP.
+    const outcome: QuestOutcome =
+      (pet.level ?? 0) >= MAX_PET_LEVEL ? { ...result.outcome, xp: 0, max_level: true } : result.outcome;
     const now = new Date().toISOString();
     const { error } = await admin.from(t.quests).upsert(
       {
@@ -197,6 +210,26 @@ export async function progressQuest(t: Tables, userId: string, ev: QuestEvent | 
     return outcome;
   } catch (e) {
     console.error('quest progress failed', e);
+    return null;
+  }
+}
+
+/** Gives the equipped pet XP, unless it is already max level (then nothing, and null).
+ *  Returns the XP reply from the database, or null. Never throws. */
+export async function awardPetXp(t: Tables, userId: string, amount: number) {
+  try {
+    if (amount <= 0) return null;
+    const { data: pet } = await admin.from(t.pets).select('level').eq('user_id', userId).eq('equipped', true).maybeSingle();
+    if (!pet || (pet.level ?? 0) >= MAX_PET_LEVEL) return null;
+    const fn = t.pets === 'pets' ? 'award_pet_xp' : 'demo_award_pet_xp';
+    const { data, error } = await admin.rpc(fn, { p_user: userId, p_amount: amount });
+    if (error) {
+      console.error('awarding pet XP failed', error);
+      return null;
+    }
+    return data;
+  } catch (e) {
+    console.error('awarding pet XP failed', e);
     return null;
   }
 }

@@ -5,7 +5,7 @@
 import { rollAnimal, type Habitat, type Tier } from '../_shared/animals.ts';
 import { dayWindows } from '../_shared/daylight.ts';
 import { askGeminiJson, GeminiError } from '../_shared/gemini.ts';
-import { progressQuest, REAL } from '../_shared/quest-engine.ts';
+import { awardPetXp, progressQuest, REAL } from '../_shared/quest-engine.ts';
 import { PIN_HOTSPOT_M, QUEST_LITTER, QUEST_SCENES, QUEST_XP } from '../_shared/quest-lines.ts';
 import {
   admin,
@@ -317,12 +317,8 @@ Deno.serve(async (req) => {
     sunriseSunset: sky.sunriseSunset,
   });
 
-  // XP for the equipped pet: +5 per cleanup plus any quest XP.
-  const { data: pet, error: petError } = await admin.rpc('award_pet_xp', {
-    p_user: user.id,
-    p_amount: PET_XP_BASE + (quest?.xp ?? 0),
-  });
-  if (petError) console.error('awarding pet XP failed', petError);
+  // XP for the equipped pet: +5 per cleanup plus any quest XP (none once it is max level).
+  const pet = await awardPetXp(REAL, user.id, PET_XP_BASE + (quest?.xp ?? 0));
 
   return json({
     status: 'passed',

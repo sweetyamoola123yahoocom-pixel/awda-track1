@@ -3,7 +3,7 @@
 // gets a small reward (a common animal). It can also move the equipped pet's quest forward.
 import { rollAnimal, type Habitat } from '../_shared/animals.ts';
 import { askGeminiJson, GeminiError } from '../_shared/gemini.ts';
-import { progressQuest, REAL } from '../_shared/quest-engine.ts';
+import { awardPetXp, progressQuest, REAL } from '../_shared/quest-engine.ts';
 import { admin, distanceMeters, downloadPhoto, getCaller, json, preflight, sha256Hex, uploadedAt } from '../_shared/server.ts';
 
 const MAX_AGE_MS = 30 * 60 * 1000;
@@ -181,12 +181,9 @@ Deno.serve(async (req) => {
     evening: false,
     sunriseSunset: false,
   });
-  let pet = null;
-  if (quest && quest.xp > 0) {
-    const { data, error } = await admin.rpc('award_pet_xp', { p_user: user.id, p_amount: quest.xp });
-    if (error) console.error('awarding pet XP failed', error);
-    pet = data ? { ...data, multiplier: 1 } : null;
-  }
+  // Quest XP only (none once the pet is max level).
+  const xp = quest ? await awardPetXp(REAL, user.id, quest.xp) : null;
+  const pet = xp ? { ...xp, multiplier: 1 } : null;
 
   return json({ status: 'passed', reason_en: reasonEn, reason_ar: reasonAr, report_id: spot.id, animal, pet, quest });
 });

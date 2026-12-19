@@ -9,7 +9,16 @@ import type { SpeciesId } from '@/lib/animals';
 import { pick, questLine, QUEST_XP, stepsDone, type QuestProgress } from '@/lib/quests';
 import { colors, radius, space } from '@/theme';
 
-export function QuestPanel({ species, progress }: { species: SpeciesId; progress: QuestProgress | undefined }) {
+export function QuestPanel({
+  species,
+  progress,
+  maxLevel = false,
+}: {
+  species: SpeciesId;
+  progress: QuestProgress | undefined;
+  /** The pet is fully grown: the quest gives the title only, so no XP amounts are shown. */
+  maxLevel?: boolean;
+}) {
   const { t, lang } = useI18n();
   const line = questLine(species);
   if (!line) return null;
@@ -35,6 +44,10 @@ export function QuestPanel({ species, progress }: { species: SpeciesId; progress
             {t('questTitleEarned', { title: pick(line.title, lang) })}
           </AppText>
         </View>
+      ) : maxLevel ? (
+        <AppText variant="small" color={colors.goldDeep}>
+          {t('questMaxLevel')}
+        </AppText>
       ) : (
         <AppText variant="small" color={colors.inkSoft}>
           {t('questRewards', { step: QUEST_XP.step, line: QUEST_XP.line, title: pick(line.title, lang) })}

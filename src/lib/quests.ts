@@ -32,6 +32,8 @@ export type QuestOutcome = {
   bonus: boolean;
   xp: number;
   title: QuestText | null;
+  /** The pet is fully grown: no XP, the quest line still gives the title. (Missing from older servers.) */
+  max_level?: boolean;
 };
 
 export const questLine = (species: SpeciesId): QuestLine | undefined => QUEST_LINES[species];

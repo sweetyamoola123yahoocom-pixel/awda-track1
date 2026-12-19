@@ -9,7 +9,7 @@
 // { action: 'reset' }                → wipe the player's demo collection and demo quests
 // Replies with the demo pets and demo quest progress (never the real ones).
 // When the ALLOW_TEST_MODE secret is not "true", every call is refused.
-import { DEMO, progressQuest } from '../_shared/quest-engine.ts';
+import { awardPetXp, DEMO, progressQuest } from '../_shared/quest-engine.ts';
 import { admin, getCaller, json, preflight } from '../_shared/server.ts';
 
 const DEMO_XP = 50;
@@ -72,8 +72,8 @@ Deno.serve(async (req) => {
       case 'complete_step': {
         const quest = await progressQuest(DEMO, user.id, 'force');
         if (!quest) return json({ error: 'no_quest_step' }, 400);
-        const { data: pet, error } = await admin.rpc('demo_award_pet_xp', { p_user: user.id, p_amount: quest.xp });
-        if (error) throw error;
+        // No XP once the demo pet is max level (quest.xp is 0 then); the title still counts.
+        const pet = await awardPetXp(DEMO, user.id, quest.xp);
         return json({
           status: 'ok',
           quest,
