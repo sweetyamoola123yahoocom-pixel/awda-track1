@@ -254,7 +254,7 @@ The refusals show the checks working on real photos, for example:
 
 ---
 
-Built by our team using Claude Code as an AI coding assistant. Some early commits show Claude as a co-author because of how Claude Code labelled them; every commit was made and pushed by our team members (hadouken).
+Built by our team using Claude Code as an AI coding assistant. Some early commits show Claude as a co-author because of how Claude Code labelled them; every commit was made and pushed by our team members (hadouken and our team's GitHub account).
 
 ---
 
