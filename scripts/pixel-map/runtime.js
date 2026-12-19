@@ -1107,8 +1107,6 @@
     if (m.type === 'follow') {
       mover.fix(m.center, m.speed);
       cam.padTop = m.padTop || 0;
-    } else if (m.type === 'simulate') {
-      mover.simulate(!!m.on);
     } else if (m.type === 'turn') {
       if (!m.duration) {
         tween = null;

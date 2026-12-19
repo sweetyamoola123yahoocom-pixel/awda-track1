@@ -67,7 +67,6 @@ function PixelMap({
   onSelectReport,
   onPressMap,
   onHeading,
-  simulateWalk,
   onFatal,
 }: Props) {
   const { t, lang } = useI18n();
@@ -138,9 +137,6 @@ function PixelMap({
   useEffect(() => {
     send({ type: 'follow', center: [me.longitude, me.latitude], speed: motion.speed, padTop: top });
   }, [me.latitude, me.longitude, motion.speed, top, send]);
-  useEffect(() => {
-    send({ type: 'simulate', on: !!simulateWalk });
-  }, [simulateWalk, send]);
 
   const onMessage = (e: WebViewMessageEvent) => {
     let m: { type?: string; id?: string; message?: string; ok?: boolean };

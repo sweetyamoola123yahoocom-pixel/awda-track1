@@ -30,8 +30,6 @@ export type GameMapProps = {
   onPressMap: () => void;
   /** The camera's bearing in degrees (0 = north up) whenever the player turns it. */
   onHeading: (deg: number) => void;
-  /** Test mode: the guardian walks slowly in a small circle (pixel map only). */
-  simulateWalk?: boolean;
 };
 
 /** Full label cards only for hotspots this close (metres from the player to the centre). */

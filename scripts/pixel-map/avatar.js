@@ -205,15 +205,12 @@
   var JITTER_M = 4; // a fix closer than this to the last one is GPS drift (unless the phone says we move)
   var MOVING_MS = 0.5; // the phone's speed above which even small steps count as walking
   var TELEPORT_M = 80; // further than this: jump there (first fix, demo place, GPS was lost)
-  var SIM_R = 9; // "Simulate walking": circle radius (m) and speed (m/s)
-  var SIM_V = 1.1;
 
   function Mover() {
     this.pos = null; // where he is drawn now [lng, lat]
     this.target = null; // where he is walking to
     this.anchor = null; // the last fix we accepted
     this.anchorT = 0;
-    this.real = null; // the last real GPS fix (kept while simulating)
     this.speed = 0; // m/s between the last two accepted fixes
     this.cur = 0; // m/s he is moving at right now
     this.facing = 0; // degrees, 0 = north (smoothed)
@@ -221,14 +218,9 @@
     this.walk = 0; // 0 idle … 1 walking (blended smoothly)
     this.phase = 0;
     this.lastMove = 0;
-    this.sim = null;
   }
-  Mover.prototype.fix = function (ll, gpsSpeed, fromSim) {
+  Mover.prototype.fix = function (ll, gpsSpeed) {
     if (!ll) return;
-    if (!fromSim) {
-      this.real = ll;
-      if (this.sim) return; // simulating: ignore the real GPS until the toggle is off
-    }
     var now = Date.now();
     if (!this.pos || distM(this.pos, ll) > TELEPORT_M) {
       this.pos = ll.slice();
@@ -268,25 +260,6 @@
     var cadence = Math.min(3, Math.max(1.1, 0.75 + this.cur * 0.85));
     if (this.walk > 0.01) this.phase += dt * Math.PI * 2 * cadence * 0.5;
     return this.pos;
-  };
-  /** Test mode: walk slowly in a small circle round where he stands. */
-  Mover.prototype.simulate = function (on) {
-    var self = this;
-    if (on && !this.sim && this.pos) {
-      var c = this.pos.slice(), ang = 0;
-      var kx = M_PER_DEG * Math.cos((c[1] * Math.PI) / 180);
-      var at = function () {
-        return [c[0] + (Math.sin(ang) * SIM_R) / kx, c[1] + ((Math.cos(ang) - 1) * SIM_R) / M_PER_DEG];
-      };
-      this.sim = setInterval(function () {
-        ang += (SIM_V * 1.5) / SIM_R; // a fake fix every 1.5 s, like real GPS
-        self.fix(at(), SIM_V, true);
-      }, 1500);
-    } else if (!on && this.sim) {
-      clearInterval(this.sim);
-      this.sim = null;
-      if (this.real) this.fix(this.real, 1, true); // walk back to the real position
-    }
   };
 
   // ───────────────────────── the MapLibre 3D layer ─────────────────────────
